@@ -497,11 +497,8 @@ Chaque lab doit laisser le projet propre pour que le lab suivant puisse repartir
 
 ```bash
 cd ~
-wget -O purge_all.sh https://raw.githubusercontent.com/maymounabensaid/cloud-native-infra-labs/main/lab05/purge_all.sh
+wget -O purge_all.sh https://raw.githubusercontent.com/maymounabensaid/cloud-native-infra-labs/main/common/purge_all.sh
 chmod +x purge_all.sh
-./purge_all.sh          # simulation : affiche ce qui sera supprimé
-./purge_all.sh --yes    # suppression réelle
-eval $(ssh-agent -k)    # arrête l'agent SSH lancé en 6.4
 ```
 
 Le script affiche à la fin les ressources restantes. Seuls les objets créés par DevStack (`public`, `private`, `shared`, `router1`, groupe `default`) doivent subsister.
