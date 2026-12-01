@@ -1,58 +1,69 @@
 
+# Infrastructures Cloud Natives
 
-# Cloud-Native Infrastructures
-
-
-This repository contains the lab instructions and companion scripts for the **Cloud-Native Infrastructures** course. Starting from a private IaaS cloud built with **OpenStack** (deployed with DevStack on an AWS EC2 instance), the
-labs progress through the four layers of a cloud-native platform: infrastructure, automation, orchestration and observability.
+Ce dépôt contient les énoncés de TP et les scripts associés du cours **Infrastructures Cloud Natives**. À partir d'un cloud IaaS privé construit avec **OpenStack** (déployé avec DevStack sur une instance AWS EC2), les TP parcourent les quatre volets d'une plateforme cloud native : **infrastructure**, **automatisation**, **orchestration** et **observabilité**.
 
 ---
 
-## Labs
+## Les TP
 
-| Lab    | Topic                                               | Services               | Instructions    |
-| ------ | --------------------------------------------------- | ---------------------- | --------------- |
-| Lab 01 | Deploying and exploring an OpenStack infrastructure | DevStack, Horizon, CLI | [lab01](lab01/) |
-| Lab 02 | Identity, projects and access control               | Keystone               | [lab02](lab02/) |
-| Lab 03 | Compute and images                                  | Nova, Glance           | [lab03](lab03/) |
-| Lab 04 | Storage                                             | Cinder, Swift          | *coming soon*   |
-| Lab 05 | Advanced networking                                 | Neutron                | *coming soon*   |
-| Lab 06 | Infrastructure as Code                              | OpenTofu               | *coming soon*   |
+| TP | Thème | Services / Outils | Énoncé |
+| :--- | :--- | :--- | :--- |
+| Lab 01 | Déploiement et exploration d'une infrastructure OpenStack | DevStack, Horizon, CLI | [lab01](lab01/) |
+| Lab 02 | Identité, projets et contrôle d'accès | Keystone | [lab02](lab02/) |
+| Lab 03 | Calcul et images | Nova, Glance | [lab03](lab03/) |
+| Lab 04 | Stockage | Cinder, Swift | [lab04](lab04/) |
+| Lab 05 | Réseau : isoler des instances privées derrière un bastion | Neutron | [lab05](lab05/) |
+| Lab 06 | Infrastructure as Code | OpenTofu | [lab06](lab06/) |
+| Lab 07 | Un cluster Kubernetes (k3s) sur OpenStack | Nova, Neutron, k3s | [lab07](lab07/) |
+| Lab 08 | Kubernetes et microservices : la plateforme en action | Kubernetes (k3s), kubectl | [lab08](lab08/) |
+| Lab 09–10 | Mini-projet de synthèse : IaC, Kubernetes, GitOps et observabilité | OpenTofu, k3s, Flux CD | *à venir* |
+| Lab 11 | Déploiement multi-nœuds et briques avancées (démonstrations) | DevStack multi-nœuds, Octavia (OVN), Prometheus et Grafana | *à venir* |
 
-Labs are published as the sessions progress.
-
----
-
-## Lab environment
-
-All labs use **the same EC2 instance**, prepared in Lab 01:
-
-- an AWS EC2 instance with nested virtualization (`r8i.large` type), running Ubuntu;
-- OpenStack installed with **DevStack**;
-- access over SSH, and to the Horizon web dashboard through the instance's public IP address.
-
-> [!IMPORTANT]
-> Keep your instance from one session to the next. **Stop** it at the end of each session to limit costs, but do not **Terminate** it.
+> Les TP sont publiés au fur et à mesure des séances.
 
 ---
 
-## Repository layout
+## Organisation du dépôt
 
-```
-Cloud-Native/
-├── README.md               
+```text
+cloud-native-infra-labs/
+├── README.md
+├── common/
+│   ├── README.md
+│   ├── restore-after-reboot.md
+│   ├── restore_after_reboot.sh
+│   ├── purge-all.md
+│   ├── purge_all.sh
+│   └── ssh-setup.md
 ├── lab01/
-│   ├── README.md            
-│   ├── README.fr.md          
-│   ├── install-guide.md      
-│   ├── install-guide.fr.md  
-│   └── img/                 
-└── lab02/
-|    ├── README.md      
-|    ├── README.fr.md   
-|    └── clean_lab02.sh
-└── lab03/
-    ├── README.md      
-    └──README.fr.md     
+│   ├── README.md
+│   ├── install-guide.md
+│   └── img/
+├── lab02/
+│   ├── README.md
+│   └── clean_lab02.sh
+├── lab03/
+│   ├── README.md
+│   └── clean_lab03.sh
+├── lab04/
+│   ├── README.md
+│   ├── clean_lab04.sh
+│   └── images/
+├── lab05/
+│   ├── README.md
+│   ├── Command_reference.md
+│   └── images/
+├── lab06/
+│   ├── README.md
+│   ├── opentofu-reference.md
+│   └── images/
+├── lab07/
+│   ├── README.md
+│   ├── images/
+│   └── tofu/
+└── lab08/
+    ├── README.md
+    └── k8s/
+        └── guestbook.yaml
 ```
-
