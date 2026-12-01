@@ -19,7 +19,7 @@ Vous allez construire, dans le projet `demo`, une architecture à deux réseaux 
 
 Un routeur unique, `router-lab05`, relie les deux réseaux entre eux et au réseau externe `public`.
 
-![Topologie du Lab 05](images/lab05-topologie.png)
+![Topologie du Lab 05](MyVault/Cloud-Native/lab05/images/lab05-topologie.png)
 
 
 Les communications autorisées dans cette architecture sont les suivantes :
@@ -411,7 +411,7 @@ ping -c 3 -W 2 10.20.20.10
 
 Joignez maintenant `vm-private` **en passant par** `vm-front`, utilisée comme bastion : c'est un **rebond** (*ProxyJump*).
 
-![Rebond SSH via le bastion](images/ssh-rebond.png)
+![Rebond SSH via le bastion](MyVault/Cloud-Native/lab05/images/ssh-rebond.png)
 
 ```bash
 eval $(ssh-agent)          # démarre un agent SSH sur l'hôte EC2
@@ -518,4 +518,4 @@ openstack keypair list
 
 ---
 
-Les commandes utilisées dans ce lab sont résumées dans l'[aide-mémoire des commandes](./command-reference.md).
+
