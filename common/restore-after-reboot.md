@@ -1,62 +1,75 @@
+# Commun — Après un redémarrage de l'EC2
 
-# Common — After an EC2 reboot
+DevStack configure certains éléments **uniquement à l'exécution**, sans les enregistrer : ils sont perdus quand votre instance EC2 est arrêtée puis redémarrée. Ce dossier fournit un script qui les rétablit, pour **tous les TP**.
 
-DevStack configures some elements **at runtime only**, without saving them: they are lost when your EC2 instance is stopped and started again. This folder provides a script that restores them, for **all labs**.
+Suivez cette procédure au début d'une séance de TP chaque fois que votre instance EC2 a été arrêtée depuis la séance précédente.
 
-Run this procedure at the start of a lab session whenever your EC2 instance has been stopped since the previous session.
+## Symptômes
 
-## Symptoms
+Après le redémarrage de votre instance EC2, vous pouvez constater que :
 
-After restarting your EC2 instance, you may observe:
+- une instance est **Active** dans Horizon mais ne répond pas (SSH, ping) ;
+- `apt` ou cloud-init échoue dans une instance (pas d'accès à Internet) ;
+- une instance reste bloquée en **powering off** ;
+- les volumes ou les objets Swift ne sont plus accessibles.
 
-- an instance shows **Active** in Horizon but does not respond (SSH, ping);
-- `apt` or cloud-init fails inside an instance (no Internet access);
-- an instance stays stuck in **powering off**;
-- volumes or Swift objects are no longer accessible.
+## Ce qui est perdu, et ce que le script rétablit
 
-## What gets lost, and what the script restores
-
-| Lost element | Consequence |
+| Élément perdu | Conséquence |
 |---|---|
-| IP address of `br-ex` | floating IPs unreachable from the EC2 |
-| NAT rule (`MASQUERADE`) | no Internet access from instances |
-| Cinder loop device (LVM) | volumes unavailable, instances stuck |
-| Swift disk mount | Swift objects unavailable (Lab 04 onwards) |
+| Adresse IP de `br-ex` | IP flottantes injoignables depuis l'EC2 |
+| Règle NAT (`MASQUERADE`) | pas d'accès à Internet depuis les instances |
+| Périphérique loop de Cinder (LVM) | volumes indisponibles, instances bloquées |
+| Montage du disque Swift | objets Swift indisponibles (à partir du Lab 04) |
 
-The script checks each element first and only acts if needed: it is safe to run several times, and it works for every lab (steps that do not apply, such as Swift before Lab 04, are skipped).
+Le script vérifie d'abord chaque élément et n'agit que si nécessaire : on peut le lancer plusieurs fois sans risque, et il fonctionne pour tous les TP (les étapes qui ne s'appliquent pas, comme Swift avant le Lab 04, sont ignorées).
 
-## 1. Get the script
+## 1. Récupérer le script
 
-On your EC2 instance:
+Sur votre instance EC2 :
 
 ```bash
 cd ~
-wget -O restore_after_reboot.sh https://raw.githubusercontent.com/maymounabensaid/Cloud-Native/main/common/restore_after_reboot.sh
-chmod +x restore_after_reboot.sh     # make it executable
+wget -O restore_after_reboot.sh https://raw.githubusercontent.com/maymounabensaid/cloud-native-infra-labs/main/common/restore_after_reboot.sh
+chmod +x restore_after_reboot.sh     # rendre le script exécutable
 ```
 
-> `-O` overwrites any previous copy, so running these commands again fetches the latest version of the script.
+> `-O` écrase la copie précédente : relancer ces commandes récupère la dernière version du script.
 
-## 2. Restore the environment
+## 2. Rétablir l'environnement
 
 ```bash
 ~/restore_after_reboot.sh
 ```
 
-## 3. Check the DevStack systemd units
+## 3. Vérifier les services DevStack (systemd)
+
+Chaque service OpenStack tourne dans une unité systemd dont le nom commence par `devstack@`. Pour les lister toutes :
 
 ```bash
 sudo systemctl list-units 'devstack@*' --all --no-pager
 ```
 
-All units must be `loaded active running`. If one is `failed` or `inactive`, check its logs, then restart it:
+Toutes les unités doivent être `loaded active running`.
+
+**Si une seule unité** est `failed` ou `inactive`, consultez ses journaux, puis redémarrez-la :
 
 ```bash
-sudo journalctl -u <unit> -n 50 --no-pager
-sudo systemctl restart <unit>        # e.g. sudo systemctl restart devstack@n-cpu.service
+sudo journalctl -u <unite> -n 50 --no-pager
+sudo systemctl restart <unite>        # ex. sudo systemctl restart devstack@n-cpu.service
 ```
 
-## 4. Check the services from OpenStack
+**Si plusieurs unités** sont en échec, redémarrez tous les services DevStack d'un coup :
+
+```bash
+sudo systemctl restart 'devstack@*'
+```
+
+> Le redémarrage complet prend quelques minutes. Attendez la fin, puis relancez `sudo systemctl list-units 'devstack@*' --all --no-pager` pour vérifier.
+>
+> Les guillemets simples autour de `devstack@*` sont nécessaires : sans eux, le shell pourrait interpréter `*` avant de le transmettre à `systemctl`.
+
+## 4. Vérifier les services depuis OpenStack
 
 ```bash
 source ~/devstack/openrc admin admin
@@ -64,31 +77,23 @@ openstack compute service list
 openstack network agent list
 ```
 
-All services must be `up` / `enabled`.
+Tous les services doivent être `up` / `enabled`.
 
-A unit can be `active running` in systemd while the matching service is still `down` in OpenStack (for example, when `nova-compute` cannot reach the message queue). Both checks are needed.
+Une unité peut être `active running` dans systemd alors que le service correspondant est encore `down` dans OpenStack (par exemple quand `nova-compute` n'arrive pas à joindre la file de messages). Les deux vérifications sont nécessaires.
 
-> **Note:** the name shown by `openstack compute service list` (e.g. `nova-compute`) is not the systemd unit name (e.g. `devstack@n-cpu.service`). If a service is `down`, use the table below to find the unit to restart.
+> **Remarque :** le nom affiché par `openstack compute service list` (ex. `nova-compute`) n'est pas le nom de l'unité systemd (ex. `devstack@n-cpu.service`). Si un service est `down`, utilisez le tableau ci-dessous pour trouver l'unité à redémarrer.
 
-| OpenStack service | systemd unit |
+| Service OpenStack | Unité systemd |
 |---|---|
 | nova-compute | `devstack@n-cpu.service` |
 | nova-scheduler | `devstack@n-sch.service` |
 | nova-conductor | `devstack@n-cond-cell1.service`, `devstack@n-super-cond.service` |
 | nova-api | `devstack@n-api.service` |
-| neutron-server | `devstack@q-svc.service` or `devstack@neutron-api.service` (depending on the version) |
+| neutron-server | `devstack@q-svc.service` ou `devstack@neutron-api.service` (selon la version) |
 | Keystone | `devstack@keystone.service` |
 | Glance | `devstack@g-api.service` |
 | Cinder | `devstack@c-api.service`, `devstack@c-vol.service` |
-## 5. Start from a clean environment
 
-Each lab assumes that the resources created in previous labs have been deleted. Check what remains:
+## 5. Repartir d'un environnement propre
 
-```bash
-openstack server list --all-projects
-openstack floating ip list
-openstack router list
-openstack network list
-```
-
-Only the resources created by DevStack itself should appear (`public`, `private` and `shared` networks, `router1`). If other resources remain, the cleanup of a previous lab was skipped or failed: run the cleanup script found in that lab's folder (e.g. `lab02/clean_lab02.sh`), then run the commands above again to check.
+Une fois les services rétablis, supprimez les ressources laissées par les TP précédents en suivant [purge-all.md](purge-all.md).

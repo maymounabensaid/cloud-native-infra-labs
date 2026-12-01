@@ -1,33 +1,32 @@
+# Commun — Repartir d'un DevStack propre
 
-# Common — Start from a clean DevStack
+Chaque TP suppose que les ressources créées lors des TP précédents ont été supprimées. Si une étape de nettoyage a été oubliée ou a échoué, les ressources restantes peuvent provoquer des erreurs au TP suivant : noms déjà utilisés, adresses IP déjà prises, mémoire ou quotas occupés par des instances oubliées.
 
-Each lab assumes that the resources created in previous labs have been deleted. If a cleanup step was skipped or failed, leftover resources can cause errors in the next lab: names already in use, IP addresses already taken, memory or quotas used by forgotten instances.
+`purge_all.sh` supprime toutes les ressources créées par les TP et conserve uniquement ce que DevStack a créé lui-même (les réseaux `public`, `private` et `shared`, `router1`, les groupes de sécurité par défaut et les gabarits). Il remplace les scripts de nettoyage de chaque TP quand vous n'êtes pas sûr de ce qui reste.
 
-`purge_all.sh` deletes every resource created by the labs and keeps only what DevStack itself created (the `public`, `private` and `shared` networks, `router1`, the default security groups and flavors). It replaces the per-lab cleanup scripts when you are not sure what is left.
+Suivez cette procédure au début de chaque TP, **après** [restore-after-reboot.md](restore-after-reboot.md) si votre instance EC2 a été arrêtée.
 
-Run this procedure at the start of each lab, **after** [restore-after-reboot.md](restore-after-reboot.md) if your EC2 instance has been stopped.
+> Le script supprime les ressources définitivement. Ne le lancez pas au milieu d'un TP dont vous avez encore besoin des ressources.
 
-> ⚠️ The script deletes resources permanently. Do not run it in the middle of a lab whose resources you still need.
+## 1. Récupérer le script
 
-## 1. Get the script
-
-On your EC2 instance:
+Sur votre instance EC2 :
 
 ```bash
 cd ~
 wget -O purge_all.sh https://raw.githubusercontent.com/maymounabensaid/cloud-native-infra-labs/main/common/purge_all.sh
-chmod +x purge_all.sh     # make it executable
+chmod +x purge_all.sh     # rendre le script exécutable
 ```
 
-> `-O` overwrites any previous copy, so running these commands again fetches the latest version of the script.
+> `-O` écrase la copie précédente : relancer ces commandes récupère la dernière version du script.
 
-## 2. Purge the environment
+## 2. Purger l'environnement
 
 ```bash
 ~/purge_all.sh --yes
 ```
 
-## 3. Check the result
+## 3. Vérifier le résultat
 
 ```bash
 source ~/devstack/openrc admin admin
@@ -38,10 +37,5 @@ openstack network list
 openstack volume list --all-projects
 ```
 
-Only the resources created by DevStack itself should appear (`public`, `private` and `shared` networks, `router1`). If something remains, run `~/purge_all.sh` again: some resources can only be deleted once the resources that depend on them are gone (for example, a network still used by an instance).
+Seules les ressources créées par DevStack lui-même doivent apparaître (réseaux `public`, `private` et `shared`, `router1`). S'il reste quelque chose, relancez `~/purge_all.sh` : certaines ressources ne peuvent être supprimées qu'une fois les ressources qui en dépendent supprimées (par exemple un réseau encore utilisé par une instance).
 
-Then switch back to the user used in the labs:
-
-```bash
-export OS_CLOUD=demo
-```

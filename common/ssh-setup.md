@@ -1,73 +1,73 @@
 
-# Connecting to your EC2 instance with an SSH config file
+# Se connecter à l'instance EC2 avec un fichier de configuration SSH
 
-Instead of typing the full `ssh -i ... ubuntu@ec2-...` command every time, declare your EC2 instance once in an SSH configuration file. This also fixes the error:
+Au lieu de taper à chaque fois la commande complète `ssh -i ... ubuntu@ec2-...`, déclarez votre instance EC2 une seule fois dans un fichier de configuration SSH. Cela corrige aussi l'erreur :
 
 ```
 Received disconnect from ... : Too many authentication failures
 ```
 
-This error happens when your SSH client offers several keys (from `~/.ssh` or from the SSH agent) before the right one: the server closes the connection after 6 failed attempts. The option `IdentitiesOnly yes` forces SSH to use **only** the key you specify.
+Cette erreur se produit quand votre client SSH propose plusieurs clés (celles de `~/.ssh` ou de l'agent SSH) avant la bonne : le serveur ferme la connexion après 6 tentatives échouées. L'option `IdentitiesOnly yes` oblige SSH à utiliser **uniquement** la clé indiquée.
 
-### Find the values you need
+### Trouver les valeurs nécessaires
 
-| Value | Where to find it |
+| Valeur | Où la trouver |
 |---|---|
-| Public DNS of the instance | AWS Console → EC2 → Instances → your instance → **Public IPv4 DNS** |
-| User | `ubuntu` (Ubuntu AMI) |
-| Private key | the `.pem` file downloaded when you created the key pair |
+| DNS public de l'instance | Console AWS → EC2 → Instances → votre instance → **Public IPv4 DNS** |
+| Utilisateur | `ubuntu` (AMI Ubuntu) |
+| Clé privée | le fichier `.pem` téléchargé lors de la création de la paire de clés |
 
-> The public DNS **changes every time the instance is stopped and started** (unless you use an Elastic IP). Update the `HostName` line when it does.
+> Le DNS public **change à chaque arrêt et redémarrage de l'instance** (sauf si vous utilisez une Elastic IP). Mettez alors à jour la ligne `HostName`.
 
-###  Create the config file
+### Créer le fichier de configuration
 
-The file is named `config`, **without extension**, in your `.ssh` folder (the folder that already contains `known_hosts`).
+Le fichier s'appelle `config`, **sans extension**, et se trouve dans votre dossier `.ssh` (celui qui contient déjà `known_hosts`).
 
-**Windows (PowerShell)** — replace the DNS and the key path with yours:
+**Windows (PowerShell)** — remplacez le DNS et le chemin de la clé par les vôtres :
 
 ```powershell
 @'
 Host devstack
     HostName ec2-XX-XX-XX-XX.compute-1.amazonaws.com
     User ubuntu
-    IdentityFile C:/Users/<your-user>/Documents/awskeys/<your-key>.pem
+    IdentityFile C:/Users/<votre-utilisateur>/Documents/awskeys/<votre-cle>.pem
     IdentitiesOnly yes
 '@ | Set-Content -Path "$env:USERPROFILE\.ssh\config" -Encoding ascii
 ```
 
-**Linux / macOS:**
+**Linux / macOS :**
 
 ```bash
 cat >> ~/.ssh/config <<'EOF'
 Host devstack
     HostName ec2-XX-XX-XX-XX.compute-1.amazonaws.com
     User ubuntu
-    IdentityFile ~/awskeys/<your-key>.pem
+    IdentityFile ~/awskeys/<votre-cle>.pem
     IdentitiesOnly yes
 EOF
 chmod 600 ~/.ssh/config
-chmod 400 ~/awskeys/<your-key>.pem
+chmod 400 ~/awskeys/<votre-cle>.pem
 ```
 
-> **Windows pitfalls**
-> - Use **forward slashes** `/` in `IdentityFile`, and write the full path: `C:/Users/...`. Do not use `$env:USERNAME` or `~\...`: SSH does not understand them.
-> - Keep `-Encoding ascii`: with Windows PowerShell 5, `>` and `Out-File` write UTF-16, which SSH cannot read.
-> - If you create the file with Notepad, choose **Save as type: All files**, otherwise it is saved as `config.txt` and ignored.
-> - If your Documents folder is synced with OneDrive, the real path may be `C:/Users/<your-user>/OneDrive/Documents/...`. Check with `Test-Path "<path to your .pem>"`, which must return `True`.
+> **Pièges sous Windows**
+> - Utilisez des **barres obliques** `/` dans `IdentityFile`, et écrivez le chemin complet : `C:/Users/...`. N'utilisez pas `$env:USERNAME` ni `~\...` : SSH ne les comprend pas.
+> - Gardez `-Encoding ascii` : avec Windows PowerShell 5, `>` et `Out-File` écrivent en UTF-16, que SSH ne sait pas lire.
+> - Si vous créez le fichier avec le Bloc-notes, choisissez **Type : Tous les fichiers**, sinon il est enregistré sous `config.txt` et ignoré.
+> - Si votre dossier Documents est synchronisé avec OneDrive, le chemin réel peut être `C:/Users/<votre-utilisateur>/OneDrive/Documents/...`. Vérifiez avec `Test-Path "<chemin de votre .pem>"`, qui doit renvoyer `True`.
 
-### Connect
+### Se connecter
 
 ```bash
 ssh devstack
 ```
 
-### Troubleshooting
+### Dépannage
 
-| Message | Cause | Fix |
+| Message | Cause | Solution |
 |---|---|---|
-| `Too many authentication failures` | several keys offered before the right one | add `IdentitiesOnly yes` |
-| `no such identity: ...` | wrong path in `IdentityFile` | check the path, use `/` and a full path |
-| `tilde_expand: No such user` | `~` followed by `\` | use `/` or a full path |
-| `Permission denied (publickey)` | wrong key for this instance, or wrong user | check the key pair of the instance and use `ubuntu` |
-| `UNPROTECTED PRIVATE KEY FILE` | `.pem` file readable by other users | Linux/macOS: `chmod 400 <key>.pem` — Windows: `icacls <key>.pem /inheritance:r /grant:r "$($env:USERNAME):R"` |
-| `Connection timed out` | instance stopped, DNS changed, or port 22 closed | check the instance state, the `HostName`, and the security group (SSH from your IP) |
+| `Too many authentication failures` | plusieurs clés proposées avant la bonne | ajouter `IdentitiesOnly yes` |
+| `no such identity: ...` | mauvais chemin dans `IdentityFile` | vérifier le chemin, utiliser `/` et un chemin complet |
+| `tilde_expand: No such user` | `~` suivi de `\` | utiliser `/` ou un chemin complet |
+| `Permission denied (publickey)` | mauvaise clé pour cette instance, ou mauvais utilisateur | vérifier la paire de clés de l'instance et utiliser `ubuntu` |
+| `UNPROTECTED PRIVATE KEY FILE` | fichier `.pem` lisible par d'autres utilisateurs | Linux/macOS : `chmod 400 <cle>.pem` — Windows : `icacls <cle>.pem /inheritance:r /grant:r "$($env:USERNAME):R"` |
+| `Connection timed out` | instance arrêtée, DNS modifié, ou port 22 fermé | vérifier l'état de l'instance, le `HostName`, et le groupe de sécurité (SSH depuis votre IP) |

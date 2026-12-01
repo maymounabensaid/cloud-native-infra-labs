@@ -1,21 +1,19 @@
+# Ressources communes
 
-# Common resources
+Ressources partagées par tous les TP.
 
-Resources shared by all the labs.
-
-| File | What it is for | When to use it |
+| Fichier | À quoi il sert | Quand l'utiliser |
 |---|---|---|
-| [ssh-setup.md](ssh-setup.md) | Connect to your EC2 instance with a single `ssh devstack` command | Once, on your own computer, before the first lab (update it when the public DNS of the instance changes) |
-| [restore-after-reboot.md](restore-after-reboot.md) | Bring DevStack back to a working state | On the EC2 instance, every time it has been stopped and started |
-| [restore_after_reboot.sh](restore_after_reboot.sh) | Script used by `restore-after-reboot.md` | — |
-| [purge-all.md](purge-all.md) | Delete every resource left by previous labs, to start from a clean DevStack | On the EC2 instance, at the start of each lab, **after** `restore_after_reboot.sh` |
-| [purge_all.sh](purge_all.sh) | Script used by `purge-all.md` | — |
+| [ssh-setup.md](ssh-setup.md) | Se connecter à l'instance EC2 avec une seule commande `ssh devstack` | Une fois, sur votre ordinateur, avant le premier TP (à mettre à jour quand le DNS public de l'instance change) |
+| [restore-after-reboot.md](restore-after-reboot.md) | Remettre DevStack en état de fonctionnement | Sur l'instance EC2, à chaque fois qu'elle a été arrêtée puis redémarrée |
+| [restore_after_reboot.sh](restore_after_reboot.sh) | Script utilisé par `restore-after-reboot.md` | — |
+| [purge-all.md](purge-all.md) | Supprimer toutes les ressources laissées par les TP précédents, pour repartir d'un DevStack propre | Sur l'instance EC2, au début de chaque TP, **après** `restore_after_reboot.sh` |
+| [purge_all.sh](purge_all.sh) | Script utilisé par `purge-all.md` | — |
 
-## At the start of each lab
+## Au début de chaque TP
 
-On the EC2 instance, in this order:
+Sur l'instance EC2, dans cet ordre :
 
-1. `~/restore_after_reboot.sh` — only if the instance has been stopped since the previous session;
-2. `~/purge_all.sh` — every time.
+1. `~/restore_after_reboot.sh` — seulement si l'instance a été arrêtée depuis la séance précédente ;
+2. `~/purge_all.sh`  --yes — à chaque fois.
 
-> The order matters: `purge_all.sh` needs the OpenStack services to be running, which is what `restore_after_reboot.sh` ensures.
