@@ -31,9 +31,10 @@
 | Réseau public       | 172.24.4.0/24 | OpenStack (DevStack) | IP flottantes, passerelle du routeur |
 | `k3s-net`           | 10.70.0.0/24  | OpenStack (Neutron)  | IP des VM                            |
 | Réseau des pods     | 10.42.0.0/16  | Kubernetes (k3s)     | IP des pods                          |
+| Réseau des Services | 10.43.0.0/16  | Kubernetes (k3s)     | IP virtuelles stables des Services   |
+> Les plages 10.42.0.0/16 (pods) et 10.43.0.0/16 (Services) sont les **valeurs par défaut de k3s**. On pourrait les changer à l'installation du serveur (`--cluster-cidr`, `--service-cidr`), mais jamais après. `k3s-net` ne doit pas les chevaucher : c'est pourquoi on a choisi 10.70.0.0/24.
 
 
-> La plage d'adresses 10.42.0.0/16 (pods)  sont les **valeurs par défaut de k3s**. On pourrait les changer à l'installation du serveur (`--cluster-cidr`, `--service-cidr`), mais jamais après. `k3s-net` ne doit pas les chevaucher : c'est pourquoi on a choisi 10.70.0.0/24.
 
 ### Flux réseau
 
@@ -190,7 +191,7 @@ Un seul groupe, `k3s-sg`, appliqué aux deux VM. Il contient deux types de règl
 ```bash
 openstack security group create k3s-sg --description "Lab 07 - noeuds du cluster k3s"
 
-# Accès depuis l'EC2 (source : n'importe quelle adresse)
+# Accès depuis l'EC2 (SSH et ping : toute adresse ; API Kubernetes : réseau public de DevStack seulement)
 openstack security group rule create k3s-sg --protocol tcp  --dst-port 22   --remote-ip 0.0.0.0/0
 openstack security group rule create k3s-sg --protocol icmp                 --remote-ip 0.0.0.0/0
 openstack security group rule create k3s-sg --protocol tcp  --dst-port 6443 --remote-ip 172.24.4.0/24
@@ -203,15 +204,14 @@ openstack security group rule create k3s-sg --protocol tcp --dst-port 10250 --re
 openstack security group rule list k3s-sg
 ```
 
-| Règle | Port | Source | Rôle |
-|---|---|---|---|
-| SSH | 22/tcp | toute adresse | connexion depuis l'EC2 |
-| ICMP | — | toute adresse | `ping` |
-| API Kubernetes | 6443/tcp | toute adresse | `kubectl` depuis l'EC2 |
-| API entre nœuds | 6443/tcp | membres de `k3s-sg` | l'agent s'enregistre auprès du serveur |
-| Tunnel des pods | 8472/udp | membres de `k3s-sg` | trafic entre pods de nœuds différents |
-| Kubelet | 10250/tcp | membres de `k3s-sg` | métriques, `kubectl logs` |
-
+| Règle           | Port      | Source                            | Rôle                                   |
+| --------------- | --------- | --------------------------------- | -------------------------------------- |
+| SSH             | 22/tcp    | toute adresse                     | connexion depuis l'EC2                 |
+| ICMP            | —         | toute adresse                     | `ping`                                 |
+| API Kubernetes  | 6443/tcp  | réseau public 172.24.4.0/24 (EC2) | `kubectl` depuis l'EC2                 |
+| API entre nœuds | 6443/tcp  | membres de `k3s-sg`               | l'agent s'enregistre auprès du serveur |
+| Tunnel des pods | 8472/udp  | membres de `k3s-sg`               | trafic entre pods de nœuds différents  |
+| Kubelet         | 10250/tcp | membres de `k3s-sg`               | métriques, `kubectl logs`              |
 > Neutron ajoute aussi automatiquement deux règles **sortantes** (IPv4 et IPv6) qui autorisent tout le trafic au départ des VM.
 
 > **Q1.** Les trois dernières règles utilisent `--remote-group k3s-sg` au lieu d'une adresse IP. Que signifie cette source ? Quel avantage cela apporte-t-il si l'on ajoute un deuxième agent plus tard ?
@@ -400,7 +400,7 @@ openstack port list --network k3s-net -c "Fixed IP Addresses"
 
 > **Q6.** Relevez les IP des deux nœuds et celles des pods. Lesquelles apparaissent dans `openstack port list` ? Que pouvez-vous en conclure sur ce que Neutron « voit » du cluster ? (Aidez-vous de la topologie.)
 
-
+> Deux ports supplémentaires apparaissent : 10.70.0.1 (interface du routeur `k3s-router`, passerelle des VM) et 10.70.0.2 (DHCP et métadonnées d'OVN). Ajoutez `-c device_owner` à la commande pour voir à qui appartient chaque port.
 ---
 
 ## 6. Nettoyage (obligatoire)
