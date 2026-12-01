@@ -1,133 +1,134 @@
 
-# Lab 02 — Keystone: identity, projects and access control
 
-## Lab objectives
+# TP02 — Keystone : identité, projets et contrôle d'accès
 
-This lab focuses on Keystone, OpenStack's identity service. You will discover how a client authenticates and finds the cloud's services, then how Keystone, together with the other services, isolates projects and controls what each user is allowed to do.
+## Objectifs du TP
 
-By the end of this lab, you will be able to:
+Ce TP porte sur Keystone, le service d'identité d'OpenStack. Vous allez découvrir comment un client s'authentifie et trouve les services du cloud, puis comment Keystone, avec les autres services, isole les projets et contrôle ce que chaque utilisateur peut faire.
 
-**Part 1 — From the CLI to the REST APIs**
+À l'issue du TP, vous serez capable de :
 
-1. Load an identity with `openrc` and explain the role of the `OS_*` variables.
-2. Explain what a token, the service catalog and an endpoint are, and how they fit together.
-3. Read the CLI output in `--debug` mode to reconstruct the HTTP exchange between the client and the services (version discovery, authentication, business call).
-4. Query an OpenStack API directly with `curl` and a token, and explain the effect of revoking it.
+**Partie 1 — De la CLI aux API REST**
 
-**Part 2 — Projects, users and roles**
+1. Charger une identité avec `openrc` et expliquer le rôle des variables `OS_*`.
+2. Expliquer ce que sont un jeton, le catalogue de services et un endpoint, et comment ils s'articulent.
+3. Lire la sortie de la CLI en mode `--debug` pour reconstituer l'échange HTTP entre le client et les services (découverte de version, authentification, appel métier).
+4. Interroger une API OpenStack directement avec `curl` et un jeton, et expliquer l'effet de sa révocation.
 
-5. Describe how Keystone is organized: domains, projects, users, groups and roles.
-6. Create projects and users, and assign roles to them.
-7. Manage several identities with the `clouds.yaml` file.
+**Partie 2 — Projets, utilisateurs et rôles**
 
-**Part 3 — Isolation and access control**
+5. Décrire l'organisation de Keystone : domaines, projets, utilisateurs, groupes et rôles.
+6. Créer des projets et des utilisateurs, et leur attribuer des rôles.
+7. Gérer plusieurs identités avec le fichier `clouds.yaml`.
 
-8. Verify isolation between projects (multi-tenancy): a user cannot see another project's resources.
-9. Observe role-based access control (RBAC): distinguish the rights of the `admin`, `member` and `reader` roles, and interpret refusals (403) and resources not found (404).
-10. Read a service's access policy to explain why an operation is allowed or denied.
+**Partie 3 — Isolation et contrôle d'accès**
+
+8. Vérifier l'isolation entre projets (multi-tenancy) : un utilisateur ne voit pas les ressources d'un autre projet.
+9. Observer le contrôle d'accès basé sur les rôles (RBAC) : distinguer les droits des rôles `admin`, `member` et `reader`, et interpréter les refus (403) et les ressources introuvables (404).
+10. Lire la politique d'accès d'un service pour expliquer pourquoi une opération est autorisée ou refusée.
 
 ---
 
-## Part 1 — From the CLI to OpenStack's REST APIs
+## Partie 1 — De la CLI aux API REST d'OpenStack
 
-The `openstack` CLI is just an HTTP client: it requests a token from Keystone, reads the catalog to find the service's URL, then calls its REST API.
+La CLI `openstack` n'est qu'un client HTTP : elle demande un jeton à Keystone, lit le catalogue pour trouver l'URL du service, puis appelle son API REST.
 
-### 1.1. Loading your identity: `source openrc`
+### 1.1. Charger son identité : `source openrc`
 
-Before any command, the CLI needs to know who you are and where Keystone is. DevStack provides the `openrc` script for this:
+Avant toute commande, la CLI doit savoir qui vous êtes et où se trouve Keystone. DevStack fournit pour cela le script `openrc` :
 
 ```bash
 cd ~/devstack
-source openrc admin admin        # syntax: source openrc <user> <project>
-env | grep ^OS_                  # shows the loaded variables
+source openrc admin admin        # syntaxe : source openrc <utilisateur> <projet>
+env | grep ^OS_                  # affiche les variables chargées
 ```
 
-| Element | Role |
+| Élément | Rôle |
 | --- | --- |
-| `source` | Runs the script **in the current shell**: the variables it defines remain available to subsequent commands. Run without `source` (`./openrc`), the script would execute in a subshell and the variables would disappear when it ends. |
-| `openrc` | DevStack script that defines the `OS_*` environment variables. |
-| 1st argument (`admin`) | **User** name. |
-| 2nd argument (`admin`) | Name of the **project** the token will be bound to (*scope*). |
+| `source` | Exécute le script **dans le terminal courant** : les variables qu'il définit restent disponibles pour les commandes suivantes. Lancé sans `source` (`./openrc`), le script s'exécuterait dans un sous-shell et les variables disparaîtraient à la fin. |
+| `openrc` | Script de DevStack qui définit les variables d'environnement `OS_*`. |
+| 1er argument (`admin`) | Nom de l'**utilisateur**. |
+| 2e argument (`admin`) | Nom du **projet** auquel le jeton sera lié (*scope*). |
 
-**Main variables loaded:**
+**Principales variables chargées :**
 
-| Variable | Content | Used for |
+| Variable | Contenu | Utilisée pour |
 | --- | --- | --- |
-| `OS_AUTH_URL` | `http://<IP>/identity` | The **only address** the CLI knows at the start: Keystone's |
-| `OS_USERNAME` / `OS_PASSWORD` | User credentials | The body of the authentication request |
-| `OS_PROJECT_NAME` | Target project | The token's *scope* |
-| `OS_USER_DOMAIN_NAME`, `OS_PROJECT_DOMAIN_NAME` | Domain (`Default`) | Unambiguously identifying the user and the project |
-| `OS_REGION_NAME` | `RegionOne` | Selecting the endpoints of the right region in the catalog |
+| `OS_AUTH_URL` | `http://<IP>/identity` | La **seule adresse** que la CLI connaît au départ : celle de Keystone |
+| `OS_USERNAME` / `OS_PASSWORD` | Identifiants de l'utilisateur | Le corps de la requête d'authentification |
+| `OS_PROJECT_NAME` | Projet visé | Le *scope* du jeton |
+| `OS_USER_DOMAIN_NAME`, `OS_PROJECT_DOMAIN_NAME` | Domaine (`Default`) | Identifier sans ambiguïté l'utilisateur et le projet |
+| `OS_REGION_NAME` | `RegionOne` | Choisir les endpoints de la bonne région dans le catalogue |
 
 > [!TIP]
-> **Key takeaway:** these variables do not contain a token, but credentials. The CLI sends them to Keystone with every command to get a new token. They only exist in the shell where they were loaded: you must run `source openrc` again in every new terminal or SSH session.
+> **À retenir :** ces variables ne contiennent pas de jeton, mais des identifiants. La CLI les envoie à Keystone à chaque commande pour obtenir un nouveau jeton. Elles n'existent que dans le terminal où elles ont été chargées : il faut refaire `source openrc` dans chaque nouveau terminal ou nouvelle connexion SSH.
 
-### 1.2. Token, catalog and endpoints
+### 1.2. Jeton (token), catalogue et endpoints
 
-#### 1.2.1. Token
+#### 1.2.1. Jeton (token)
 
-Run the command below:
+Lancez la commande ci-dessous :
 
 ```bash
 openstack token issue
 ```
 
-| Command | What it does | Service queried | What it displays | Key takeaway |
+| Commande | Ce qu'elle fait | Service interrogé | Ce qu'elle affiche | À retenir |
 | --- | --- | --- | --- | --- |
-| `openstack token issue` | Requests a **new token** from Keystone using the loaded credentials (`openrc` or `clouds.yaml`) and displays it in clear text. | Keystone | `expires`: expiration date and time; `id`: the token itself; `project_id`: project the token is bound to (*scope*); `user_id`: authenticated user. | The token is a **temporary proof of identity**: by default, Keystone makes it valid for 1 hour. It is bound to **a single project**: switching projects requires a new token. |
+| `openstack token issue` | Demande un **nouveau jeton** à Keystone avec les identifiants chargés (`openrc` ou `clouds.yaml`) et l'affiche en clair. | Keystone | `expires` : date et heure d'expiration ; `id` : le jeton lui-même ; `project_id` : projet auquel le jeton est lié (*scope*) ; `user_id` : utilisateur authentifié. | Le jeton est une **preuve d'identité temporaire** : par défaut, Keystone le rend valable 1 heure. Il est lié à **un seul projet** : changer de projet impose un nouveau jeton. |
 
-**Q1.** How long is the token valid? Which project is it bound to (*scope*)?
+**Q1.** Quelle est la durée de validité du jeton ? À quel projet est-il lié (*scope*) ?
 
 > [!NOTE]
-> The `source openrc` command does not load a token; it loads credentials (user name, password, project, Keystone URL) into `OS_*` environment variables.
-> These variables do not expire: the CLI uses them to request a new token for every command. The one-hour expiration therefore never gets in its way.
+> La commande `source openrc` ne charge pas de jeton, elle charge des identifiants (nom d'utilisateur, mot de passe, projet, URL de Keystone) dans des variables d'environnement `OS_*`.
+> Ces variables n'expirent pas : la CLI s'en sert pour demander un nouveau jeton à chaque commande. L'expiration au bout d'une heure ne la gêne donc jamais.
 
-**Why this command?**
+**Pourquoi cette commande ?**
 
-- Every `openstack` command (e.g. `openstack server list`) automatically requests a **new token** from Keystone, uses it, then discards it, without showing it to you.
-- `openstack token issue` performs only the first step: it **requests a token and displays it**. It is useful to:
-  - check authentication: if it fails, the problem lies with Keystone or your `OS_*` variables (check with `env | grep ^OS`), not with the other services;
-  - inspect a token's content: user (`user_id`), project (`project_id`) and expiration date (`expires`, 1 h by default);
-  - reuse the token to call the REST APIs directly (see section 1.3).
+- Chaque commande `openstack` (ex. `openstack server list`) demande automatiquement un **nouveau jeton** à Keystone, l'utilise, puis le jette, sans vous le montrer.
+- `openstack token issue` fait uniquement la première étape : elle **demande un jeton et l'affiche**. Elle sert à :
+  - vérifier l'authentification : si elle échoue, le problème vient de Keystone ou de vos variables `OS_*` (vérifiez avec `env | grep ^OS`), pas des autres services ;
+  - observer le contenu d'un jeton : utilisateur (`user_id`), projet (`project_id`) et date d'expiration (`expires`, 1 h par défaut) ;
+  - réutiliser le jeton pour appeler directement les API REST (voir section 1.3).
 
 > [!TIP]
-> **Key takeaway:** every request to an OpenStack service first goes through Keystone to obtain a token. The token is then sent in the `X-Auth-Token` HTTP header.
+> **À retenir :** toute requête vers un service OpenStack passe d'abord par Keystone pour obtenir un jeton. Le jeton est ensuite envoyé dans l'en-tête HTTP `X-Auth-Token`.
 
-#### 1.2.2. Catalog
+#### 1.2.2. Catalogue
 
-Run the command below:
+Lancez la commande ci-dessous :
 
 ```bash
 openstack catalog list
 ```
 
-| Command | What it does | Service queried | What it displays | Key takeaway |
+| Commande | Ce qu'elle fait | Service interrogé | Ce qu'elle affiche | À retenir |
 | --- | --- | --- | --- | --- |
-| `openstack catalog list` | Displays the **service catalog** that Keystone returns with every token. | Keystone (the catalog is part of the authentication response) | `Name`: service name (`nova`, `glance`…); `Type`: standardized type (`compute`, `image`…); `Endpoints`: for each region and interface, the service's URL. | It is the cloud's **directory**: the CLI, Horizon or Terraform look up a service's URL by its **type**. It depends on the token: a user only sees the services their project has access to. |
+| `openstack catalog list` | Affiche le **catalogue de services** que Keystone renvoie avec chaque jeton. | Keystone (le catalogue fait partie de la réponse d'authentification) | `Name` : nom du service (`nova`, `glance`…) ; `Type` : type normalisé (`compute`, `image`…) ; `Endpoints` : pour chaque région et interface, l'URL du service. | C'est l'**annuaire** du cloud : la CLI, Horizon ou Terraform y cherchent l'URL d'un service par son **type**. Il dépend du jeton : un utilisateur ne voit que les services auxquels son projet a accès. |
 
 #### 1.2.3. Endpoints
 
-Run the command below:
+Lancez la commande ci-dessous :
 
 ```bash
 openstack endpoint list --interface public
 ```
 
-| Command | What it does | Service queried | What it displays | Key takeaway |
+| Commande | Ce qu'elle fait | Service interrogé | Ce qu'elle affiche | À retenir |
 | --- | --- | --- | --- | --- |
-| `openstack endpoint list --interface public` | Lists the **endpoints** registered in Keystone, filtered on the `public` interface. | Keystone | `ID`, `Region`, `Service Name`, `Service Type`, `Enabled`, `Interface`, `URL`: one line per endpoint. | Same information as the catalog, but seen **from the administration side**: one line per endpoint, with its ID, so it can be modified or deleted. The `public` interface is for users; `internal` is for service-to-service traffic; `admin` is for administrative operations. This command generally requires the `admin` role. |
+| `openstack endpoint list --interface public` | Liste les **endpoints** enregistrés dans Keystone, filtrés sur l'interface `public`. | Keystone | `ID`, `Region`, `Service Name`, `Service Type`, `Enabled`, `Interface`, `URL` : une ligne par endpoint. | Même information que le catalogue, mais vue **côté administration** : une ligne par endpoint, avec son ID, ce qui permet de le modifier ou le supprimer. L'interface `public` sert aux utilisateurs ; `internal` sert aux échanges entre services ; `admin` sert aux opérations d'administration. Cette commande demande en général le rôle `admin`. |
 
-**Q2.** Compare the outputs of `openstack catalog list` and `openstack endpoint list --interface public`:
+**Q2.** Comparez les sorties de `openstack catalog list` et de `openstack endpoint list --interface public` :
 
-> a) Are the URLs the same in both outputs? Look at the `nova_legacy` service: what difference do you notice between the two commands, and how do you explain it?
+> a) Les URL sont-elles les mêmes dans les deux sorties ? Relevez le cas du service `nova_legacy` : quelle différence observez-vous entre les deux commandes, et comment l'expliquez-vous ?
 
-> b) All services use the same IP address. How does the server know which service to forward a request to?
+> b) Tous les services utilisent la même adresse IP. Comment le serveur sait-il à quel service transmettre une requête ?
 
-> c) Run `openstack endpoint list` again **without** the `--interface public` option. Does the result change? Which interfaces has DevStack declared? Why would a production cloud also declare an `internal` interface?
+> c) Relancez `openstack endpoint list` **sans** l'option `--interface public`. Le résultat change-t-il ? Quelles interfaces DevStack a-t-il déclarées ? Pourquoi un cloud de production déclarerait-il aussi une interface `internal` ?
 >
-> *In Keystone, a single service can be registered with several addresses, one per interface, that is, depending on who calls it and from which network.*
+> *Dans Keystone, un même service peut être enregistré avec plusieurs adresses, une par interface, c'est-à-dire selon qui l'appelle et depuis quel réseau.*
 
-> d) Switch identity by loading the `demo` user of the `demo` project, then run the three commands again:
+> d) Changez d'identité en chargeant l'utilisateur `demo` du projet `demo`, puis relancez les trois commandes :
 
 ```bash
 source ~/devstack/openrc demo demo
@@ -136,56 +137,56 @@ openstack catalog list
 openstack endpoint list --interface public
 ```
 
-> Compare with the results obtained as admin: what changes in the token? In the `nova_legacy` URL? What happens with `endpoint list`, and why?
+> Comparez avec les résultats obtenus en tant qu'admin : qu'est-ce qui change dans le jeton ? Dans l'URL de `nova_legacy` ? Que se passe-t-il pour `endpoint list`, et pourquoi ?
 >
-> Then switch back to the admin identity: `source ~/devstack/openrc admin admin`.
+> Revenez ensuite à l'identité admin : `source ~/devstack/openrc admin admin`.
 
-### 1.3. Querying the API without the CLI
+### 1.3. Interroger l'API sans la CLI
 
-The CLI is just an HTTP client. You will perform its two steps yourself: get a token, then call a service.
+La CLI n'est qu'un client HTTP. Vous allez faire vous-même ses deux étapes : obtenir un jeton, puis appeler un service.
 
 > [!IMPORTANT]
-> Make sure you are using the admin identity: `source ~/devstack/openrc admin admin`
+> Vérifiez que vous utilisez l'identité admin : `source ~/devstack/openrc admin admin`
 
-#### 1.3.1. Token and Nova URL (retrieved once with the CLI)
+#### 1.3.1. Jeton et URL de Nova (récupérés une fois avec la CLI)
 
 ```bash
 export TOKEN=$(openstack token issue -f value -c id)
 export NOVA=$(openstack endpoint list --service compute --interface public -f value -c URL)
 ```
 
-| Element | Role |
+| Élément | Rôle |
 | --- | --- |
-| `export TOKEN=…` | Creates the `TOKEN` environment variable, reusable afterwards as `$TOKEN`. |
-| `$( … )` | Runs the command in parentheses and replaces the expression with its output. |
-| `openstack token issue` | Requests a new token from Keystone. |
-| `-f value` | *Format*: displays raw values, without a table or borders. Other formats: `table` (default), `json`, `yaml`, `shell`. |
-| `-c id` | *Column*: keeps only the `id` column, which contains the token. |
-| `openstack endpoint list --service compute --interface public` | Looks up in Keystone the public URL of the `compute` service (Nova), stored in `NOVA`. |
+| `export TOKEN=…` | Crée la variable d'environnement `TOKEN`, réutilisable ensuite avec `$TOKEN`. |
+| `$( … )` | Exécute la commande entre parenthèses et remplace l'expression par son résultat. |
+| `openstack token issue` | Demande un nouveau jeton à Keystone. |
+| `-f value` | *Format* : affiche les valeurs brutes, sans tableau ni bordures. Autres formats : `table` (par défaut), `json`, `yaml`, `shell`. |
+| `-c id` | *Column* : ne garde que la colonne `id`, qui contient le jeton. |
+| `openstack endpoint list --service compute --interface public` | Cherche dans Keystone l'URL publique du service `compute` (Nova), stockée dans `NOVA`. |
 
-#### 1.3.2. Calling the Nova API directly
+#### 1.3.2. Appel direct à l'API de Nova
 
 ```bash
 curl -s  -H "X-Auth-Token: $TOKEN" $NOVA/servers
 curl -si $NOVA/servers | head -1
 ```
 
-| Element | Command 1: with token | Command 2: without token |
+| Élément | Commande 1 : avec jeton | Commande 2 : sans jeton |
 | --- | --- | --- |
-| `curl` | Sends an HTTP `GET` request to the given URL. | Same. |
-| `-s` | *Silent*: hides the progress bar. | Same. |
-| `-i` | — | *Include*: also displays the response headers, including the HTTP status line. |
-| `-H "X-Auth-Token: $TOKEN"` | Adds the header carrying the token: the proof of identity. | **Absent**: no proof of identity is sent. |
-| `$NOVA/servers` | The "list of instances" resource of the Nova API. | Same. |
-| `\| head -1` | — | Keeps only the first line of the response: the HTTP code. |
-| **Result** | `{"servers": []}`: Nova accepts the request and returns the list. | `HTTP/1.1 401 Unauthorized`: Nova refuses, for lack of a token. |
+| `curl` | Envoie une requête HTTP `GET` à l'URL indiquée. | Idem. |
+| `-s` | *Silent* : masque la barre de progression. | Idem. |
+| `-i` | — | *Include* : affiche aussi les en-têtes de la réponse, dont la ligne de statut HTTP. |
+| `-H "X-Auth-Token: $TOKEN"` | Ajoute l'en-tête qui porte le jeton : la preuve d'identité. | **Absent** : aucune preuve d'identité n'est envoyée. |
+| `$NOVA/servers` | Ressource « liste des instances » de l'API Nova. | Idem. |
+| `\| head -1` | — | Ne garde que la première ligne de la réponse : le code HTTP. |
+| **Résultat** | `{"servers": []}` : Nova accepte la requête et renvoie la liste. | `HTTP/1.1 401 Unauthorized` : Nova refuse, faute de jeton. |
 
 > [!NOTE]
-> A single CLI command, `openstack server list`, automatically chains several HTTP requests: version negotiation, authentication with Keystone, service lookup in the catalog, then the call to Nova. It then formats the response. With `curl`, each of these steps must be done by hand.
+> Une seule commande CLI, `openstack server list`, enchaîne automatiquement plusieurs requêtes HTTP : négociation de version, authentification auprès de Keystone, recherche du service dans le catalogue, puis appel à Nova. Elle met ensuite la réponse en forme. Avec `curl`, chacune de ces étapes doit être faite à la main.
 >
-> **The CLI is an abstraction over the REST APIs.**
+> **La CLI est une abstraction des API REST.**
 
-#### 1.3.3. Revoking a token
+#### 1.3.3. Révocation d'un jeton
 
 ```bash
 export TOKEN2=$(openstack token issue -f value -c id)
@@ -195,33 +196,33 @@ curl -s -H "X-Auth-Token: $TOKEN"  $NOVA/servers
 openstack server list
 ```
 
-| Element | Role |
+| Élément | Rôle |
 | --- | --- |
-| `export TOKEN2=…` | Gets a **second token**, independent of the first. |
-| `openstack token revoke $TOKEN2` | Asks Keystone to invalidate this token. Prints nothing on success. |
-| `curl … $TOKEN2 …` | Calls Nova with the revoked token → `HTTP/1.1 401 Unauthorized`: Nova has Keystone validate the token, and Keystone reports it as revoked. |
-| `curl … $TOKEN …` | Same call with the first token → `HTTP/1.1 200 OK`: only the revoked token is refused. |
-| `openstack server list` | Works normally: the CLI uses neither `$TOKEN` nor `$TOKEN2`; it gets a new token with the `openrc` credentials. |
+| `export TOKEN2=…` | Obtient un **second jeton**, indépendant du premier. |
+| `openstack token revoke $TOKEN2` | Demande à Keystone d'invalider ce jeton. N'affiche rien en cas de succès. |
+| `curl … $TOKEN2 …` | Appelle Nova avec le jeton révoqué → `HTTP/1.1 401 Unauthorized` : Nova fait valider le jeton par Keystone, qui le déclare révoqué. |
+| `curl … $TOKEN …` | Même appel avec le premier jeton → `HTTP/1.1 200 OK` : seul le jeton révoqué est refusé. |
+| `openstack server list` | Fonctionne normalement : la CLI n'utilise ni `$TOKEN` ni `$TOKEN2`, elle obtient un nouveau jeton avec les identifiants d'`openrc`. |
 
 > [!TIP]
-> **Key takeaways:**
-> - The token is the mandatory proof of identity for every business request. It is issued by Keystone, presented in the `X-Auth-Token` header, and checked with Keystone by the service being called. Without a valid token, no service executes a request, not even a simple read.
-> - A token has a limited lifetime (expiration) and can be invalidated at any time (revocation). It does not contain the password: access can be cut off without changing the user's credentials.
-> - Revoking a token only affects that token: the user's other tokens remain valid.
+> **À retenir :**
+> - Le jeton est la preuve d'identité obligatoire pour toute requête métier. Il est délivré par Keystone, présenté dans l'en-tête `X-Auth-Token`, et vérifié par le service appelé auprès de Keystone. Sans jeton valide, aucun service n'exécute de requête, même une simple lecture.
+> - Un jeton a une durée de vie limitée (expiration) et peut être invalidé à tout moment (révocation). Il ne contient pas le mot de passe : on peut couper un accès sans changer les identifiants de l'utilisateur.
+> - Révoquer un jeton n'affecte que ce jeton : les autres jetons du même utilisateur restent valides.
 
 ---
 
-## Part 2 — Projects, users and roles
+## Partie 2 — Projets, utilisateurs et rôles
 
-You will create two teams and three users.
+Vous allez créer deux équipes et trois utilisateurs.
 
-| User | Project | Role | Purpose in this lab |
+| Utilisateur | Projet | Rôle | Usage dans le TP |
 | --- | --- | --- | --- |
-| candace | team-a | member | Operates team A's resources |
-| baron | team-b | member | Operates team B's resources |
-| ian | team-a | reader | Views team A without modifying anything |
+| candace | team-a | member | Opère les ressources de l'équipe A |
+| baron | team-b | member | Opère les ressources de l'équipe B |
+| ian | team-a | reader | Consulte l'équipe A sans rien modifier |
 
-### 2.1. Exploring what exists
+### 2.1. Explorer l'existant
 
 ```bash
 openstack domain list
@@ -231,18 +232,18 @@ openstack role list
 openstack role assignment list --names
 ```
 
-**Q4.** Which projects and users did DevStack create? Which roles exist? What does the `Inherited` column mean?
+**Q4.** Quels projets et utilisateurs DevStack a-t-il créés ? Quels rôles existent ? Que signifie la colonne `Inherited` ?
 
-### 2.2. Creating projects, users and assignments
+### 2.2. Créer projets, utilisateurs et attributions
 
-**Step 1: create the projects**
+**Étape 1 : créer les projets**
 
 ```bash
-openstack project create --domain Default --description "Team A" team-a
-openstack project create --domain Default --description "Team B" team-b
+openstack project create --domain Default --description "Équipe A" team-a
+openstack project create --domain Default --description "Équipe B" team-b
 ```
 
-**Step 2: create the users, without any role**
+**Étape 2 : créer les utilisateurs, sans rôle**
 
 ```bash
 openstack user create --domain Default --project team-a --password 'Candace#2026' candace
@@ -250,19 +251,19 @@ openstack user create --domain Default --project team-b --password 'Baron#2026' 
 openstack user create --domain Default --project team-a --password 'Ian#2026'     ian
 ```
 
-**Step 3: try to authenticate as candace**
+**Étape 3 : tenter de s'authentifier en tant que candace**
 
 ```bash
 openstack --os-username candace --os-password 'Candace#2026' --os-project-name team-a token issue
 ```
 
 > [!TIP]
-> **Key takeaway:** a user who exists, with a correct password and a default project, cannot obtain a token as long as they have no role on that project: Keystone returns 401.
-> - The default project (`--project` at creation) is only a preference, not an authorization.
-> - It is the assignment of a role on a project (`openstack role add`) that grants the right to work in it.
-> - Identity ≠ authorization: existing in Keystone grants access to nothing.
+> **À retenir :** un utilisateur qui existe, avec un mot de passe correct et un projet par défaut, ne peut pas obtenir de jeton tant qu'il n'a aucun rôle sur ce projet : Keystone répond 401.
+> - Le projet par défaut (`--project` à la création) n'est qu'une préférence, pas une autorisation.
+> - C'est l'attribution d'un rôle sur un projet (`openstack role add`) qui donne le droit d'y travailler.
+> - Identité ≠ autorisation : exister dans Keystone ne donne accès à rien.
 
-**Step 4: assign the roles**
+**Étape 4 : attribuer les rôles**
 
 ```bash
 openstack role add --project team-a --user candace member
@@ -270,34 +271,34 @@ openstack role add --project team-b --user baron   member
 openstack role add --project team-a --user ian     reader
 ```
 
-**Step 5: try to authenticate as candace (2nd attempt)**
+**Étape 5 : tenter de s'authentifier en tant que candace (2e tentative)**
 
 ```bash
 openstack --os-username candace --os-password 'Candace#2026' --os-project-name team-a token issue
 ```
 
-**Q5.** Does the `--project` option of `user create` give the user a role?
+**Q5.** L'option `--project` de `user create` donne-t-elle un rôle à l'utilisateur ?
 
 > [!NOTE]
-> For a user to work in a project, an explicit **role assignment** (`role add`) is required: the user · role · project triple. Without it, Keystone even refuses to issue a token bound to that project, since the user has no role in it.
+> Pour qu'un utilisateur puisse travailler dans un projet, il faut une **attribution de rôle** explicite (`role add`) : le triplet utilisateur · rôle · projet. Sans elle, Keystone refuse même de délivrer un jeton lié à ce projet, puisque l'utilisateur n'y a aucun rôle.
 
-### 2.3. One profile per identity with `clouds.yaml`
+### 2.3. Un profil par identité avec `clouds.yaml`
 
-- With `source openrc`, only one identity can be loaded at a time, and the script must be reloaded to switch.
-- The `clouds.yaml` file solves this problem: it is a **connection address book**, where each **profile** groups everything needed to connect under one identity. You then select a profile by its name.
-- This file is the standard format for OpenStack clients (CLI, Python SDK, Ansible, Terraform).
+- Avec `source openrc`, on ne peut charger qu'une identité à la fois, et il faut recharger le script pour en changer.
+- Le fichier `clouds.yaml` règle ce problème : c'est un **carnet de connexions**, où chaque **profil** regroupe tout ce qu'il faut pour se connecter sous une identité. On choisit ensuite le profil par son nom.
+- Ce fichier est le format standard des clients OpenStack (CLI, SDK Python, Ansible, Terraform).
 
 > [!IMPORTANT]
-> **Prerequisite:** the users candace, baron and ian must have been created in 2.2, with the passwords below and a role on their project.
+> **Prérequis :** les utilisateurs candace, baron et ian doivent avoir été créés en 2.2, avec les mots de passe ci-dessous et un rôle sur leur projet.
 
-Create the `clouds.yaml` file in `~/.config/openstack`:
+Créez le fichier `clouds.yaml` dans `~/.config/openstack` :
 
 ```bash
 mkdir -p ~/.config/openstack
 nano ~/.config/openstack/clouds.yaml
 ```
 
-Copy and paste the content below. Replace `<ADMIN_PASSWORD>` with the admin user's password, declared in the `local.conf` file. Save with **Ctrl + O** then **Enter**, and exit with **Ctrl + X**.
+Copiez-collez le contenu ci-dessous. Remplacez `<ADMIN_PASSWORD>` par le mot de passe de l'utilisateur admin, déclaré dans le fichier `local.conf`. Enregistrez avec **Ctrl + O** puis **Entrée**, et quittez avec **Ctrl + X**.
 
 ```yaml
 clouds:
@@ -340,21 +341,21 @@ clouds:
 ```
 
 > [!WARNING]
-> Keep the quotes around the passwords. In YAML, `#` starts a comment: without quotes, `Candace#2026` would be read as `Candace`.
+> Gardez les apostrophes autour des mots de passe. En YAML, `#` commence un commentaire : sans apostrophes, `Candace#2026` serait lu `Candace`.
 
-Restrict the file's permissions so that only its owner can read and modify it, since it contains passwords in clear text:
+Modifiez les permissions d'accès du fichier pour qu'il ne soit lisible et modifiable que par son propriétaire, car il contient des mots de passe en clair :
 
 ```bash
 chmod 600 ~/.config/openstack/clouds.yaml
 ```
 
-Clear the `OS_*` variables loaded by `openrc` (in the current shell, or open a second SSH session to your instance): otherwise, they take precedence over `clouds.yaml`.
+Videz les variables `OS_*` chargées par `openrc` (dans le terminal courant, ou dans une seconde connexion SSH à votre instance) : sinon, elles prennent le pas sur `clouds.yaml`.
 
 ```bash
 unset $(env | grep '^OS_' | cut -d= -f1)
 ```
 
-Test loading each profile:
+Testez le chargement de chaque profil :
 
 ```bash
 openstack --os-cloud admin   token issue
@@ -363,31 +364,31 @@ openstack --os-cloud baron   token issue
 openstack --os-cloud ian     token issue
 ```
 
-**Q6.** For each token, note the project and the user ID. Which profiles share the same project? What does this mean?
+**Q6.** Pour chaque jeton, relevez le projet et l'identifiant utilisateur. Quels profils partagent le même projet ? Qu'est-ce que cela signifie ?
 
-From now on, select the identity for the whole shell with `export OS_CLOUD=<profile>`: subsequent commands then run under this profile, without any option. There is no need to request a token beforehand: each command authenticates on its own.
+Pour la suite, choisissez l'identité de tout le terminal avec `export OS_CLOUD=<profil>` : les commandes suivantes s'exécutent alors sous ce profil, sans option. Inutile de demander un jeton au préalable : chaque commande s'authentifie elle-même.
 
 > [!NOTE]
-> **`openrc` or `clouds.yaml`?**
+> **`openrc` ou `clouds.yaml` ?**
 >
-> | | `source ~/devstack/openrc <user> <project>` | `clouds.yaml` + `OS_CLOUD` / `--os-cloud` |
+> | | `source ~/devstack/openrc <user> <projet>` | `clouds.yaml` + `OS_CLOUD` / `--os-cloud` |
 > |---|---|---|
-> | Principle | Loads `OS_*` variables into the shell | Selects a named profile from a file |
-> | Password | Always the **DevStack admin's** (`OS_PASSWORD`) | The one defined in the profile |
-> | Switching identity | Run `source` again (and `export OS_PASSWORD=…` for a manually created user) | `export OS_CLOUD=<profile>`, or `--os-cloud <profile>` for a single command |
+> | Principe | Charge des variables `OS_*` dans le terminal | Choisit un profil nommé dans un fichier |
+> | Mot de passe | Toujours celui de l'**admin DevStack** (`OS_PASSWORD`) | Celui défini dans le profil |
+> | Changer d'identité | Refaire un `source` (et un `export OS_PASSWORD=…` pour un utilisateur créé à la main) | `export OS_CLOUD=<profil>`, ou `--os-cloud <profil>` pour une seule commande |
 
 > [!WARNING]
-> **Never mix the two.** The `OS_*` variables from `openrc` **take precedence** over `clouds.yaml`: if they are still loaded, you may act under a different identity than the one you chose. Before using `OS_CLOUD`, clear them:
+> **Ne mélangez jamais les deux.** Les variables `OS_*` d'`openrc` sont **prioritaires** sur `clouds.yaml` : si elles sont encore chargées, vous risquez d'agir sous une autre identité que celle choisie. Avant d'utiliser `OS_CLOUD`, videz-les :
 >
 > ```bash
 > unset $(env | grep ^OS_ | cut -d= -f1)
 > export OS_CLOUD=candace
-> env | grep ^OS          # only OS_CLOUD should appear
+> env | grep ^OS          # seule OS_CLOUD doit apparaître
 > ```
 
-### 2.4. Groups
+### 2.4. Groupes
 
-Create an `ops` group, add candace to it, then give the group the `reader` role on team-b.
+Créez un groupe `ops`, ajoutez-y candace, puis donnez au groupe le rôle `reader` sur team-b.
 
 ```bash
 export OS_CLOUD=admin
@@ -396,45 +397,45 @@ openstack group add user ops candace
 openstack role add --group ops --project team-b reader
 ```
 
-List all of candace's roles:
+Listez tous les rôles de candace :
 
 ```bash
 openstack role assignment list --names --user candace
 ```
 
-List all of candace's **effective** roles: those assigned to her directly and those she gets through group membership:
+Listez tous les rôles **effectifs** de candace : ceux qui lui sont attribués directement et ceux qu'elle obtient par son appartenance à un groupe :
 
 ```bash
 openstack role assignment list --names --effective --user candace
 ```
 
-**Q7.** Why does the `--effective` option change the result? What is the benefit of groups when 40 students join a project?
+**Q7.** Pourquoi l'option `--effective` change-t-elle le résultat ? Quel est l'intérêt des groupes quand 40 étudiants rejoignent un projet ?
 
-Then remove the group's role, so as not to skew Part 3, and check:
+Retirez ensuite le rôle du groupe, pour ne pas fausser la partie 3, puis vérifiez :
 
 ```bash
 openstack --os-cloud admin role remove --group ops --project team-b reader
 openstack --os-cloud admin role assignment list --names --effective --user candace
 ```
 
-Only the `member` role on team-a should appear.
+Seul le rôle `member` sur team-a doit apparaître.
 
 ---
 
-## Part 3 — Isolation and access control
+## Partie 3 — Isolation et contrôle d'accès
 
-Each project is an isolated **tenant**: its networks, VMs and security groups belong to the project, not to the users.
+Chaque projet est un **locataire** (*tenant*) isolé : ses réseaux, VM et groupes de sécurité appartiennent au projet, et non aux utilisateurs.
 
 > [!NOTE]
-> **The RBAC model.** OpenStack applies role-based access control (*Role-Based Access Control*, RBAC): rights are not assigned directly to a user; instead, a **role** is assigned on a **project**. Two checks are chained on every request:
-> 1. **The project** of the token determines what the user **sees**: without a role on a project, its resources are invisible (404). Only explicitly shared resources, such as the `public` network, are visible to everyone.
-> 2. **The role** determines what they can **do**: a `reader` reads, a `member` creates and modifies, an `admin` administers. An action not allowed by the role is refused (403).
+> **Le modèle RBAC.** OpenStack applique un contrôle d'accès basé sur les rôles (*Role-Based Access Control*, RBAC) : on n'attribue pas des droits directement à un utilisateur, mais un **rôle** sur un **projet**. Deux contrôles s'enchaînent à chaque requête :
+> 1. **Le projet** du jeton détermine ce que l'utilisateur **voit** : sans rôle sur un projet, ses ressources sont invisibles (404). Seules les ressources explicitement partagées, comme le réseau `public`, sont visibles par tous.
+> 2. **Le rôle** détermine ce qu'il peut **faire** : un `reader` lit, un `member` crée et modifie, un `admin` administre. Une action non autorisée par le rôle est refusée (403).
 
-For each test, note the command, the expected result, the actual result and, in case of error, the HTTP code.
+Pour chaque test, notez la commande, le résultat attendu, le résultat obtenu et, en cas d'erreur, le code HTTP.
 
-The identity to use is given at the start of each block (**[admin]**, **[candace]**, **[baron]**, **[ian]**). Select it with `export OS_CLOUD=<profile>`, or add `--os-cloud <profile>` to the command.
+L'identité utilisée est indiquée au début de chaque bloc (**[admin]**, **[candace]**, **[baron]**, **[ian]**). Choisissez-la avec `export OS_CLOUD=<profil>`, ou ajoutez `--os-cloud <profil>` à la commande.
 
-### 3.1. Candace deploys team A's infrastructure
+### 3.1. Candace déploie l'infrastructure de l'équipe A
 
 **[candace]**
 
@@ -450,9 +451,9 @@ openstack server create --flavor m1.tiny --image "$IMG" --network net-candace --
 openstack server list
 ```
 
-### 3.2. Baron tries to access team A's resources
+### 3.2. Baron tente d'accéder aux ressources de l'équipe A
 
-First, note the IDs of `vm-candace` and `net-candace` (displayed by candace), and substitute them in the following commands.
+Notez d'abord l'ID de `vm-candace` et celui de `net-candace` (affichés par candace), et remplacez-les dans les commandes suivantes.
 
 **[baron]**
 
@@ -466,25 +467,25 @@ openstack network show <ID_net-candace>
 openstack server create --flavor m1.tiny --image "$IMG" --network <ID_net-candace> vm-intrus
 ```
 
-**Q8.** Does Baron get "access denied" (403) or "not found" (404)? Why is it preferable, from a security standpoint, to respond with 404?
+**Q8.** Baron reçoit-il « accès refusé » (403) ou « introuvable » (404) ? Pourquoi est-il préférable, du point de vue sécurité, de répondre 404 ?
 
-**Q9.** Which network does Baron see even though he did not create it? Which property of this network explains it (`openstack network show public`)?
+**Q9.** Quel réseau Baron voit-il alors qu'il ne l'a pas créé ? Quelle propriété de ce réseau l'explique (`openstack network show public`) ?
 
 > [!NOTE]
-> **How to read it: who can see a network?**
-> In the output of `openstack network show`, three fields determine which projects see a network:
+> **Clés de lecture : qui peut voir un réseau ?**
+> Dans la sortie de `openstack network show`, trois champs déterminent quels projets voient un réseau :
 >
-> | Field | Meaning |
+> | Champ | Signification |
 > |---|---|
-> | `project_id` | **Owner** project of the network: its members always see it |
-> | `shared` | If `True`: **all projects** can see the network and attach their VMs to it directly |
-> | `router:external` | If `External` (or `True`): **external** network, leading outside the cloud. **All projects** see it, to connect their routers and get floating IPs from it, but VMs are not attached to it directly |
+> | `project_id` | Projet **propriétaire** du réseau : ses membres le voient toujours |
+> | `shared` | Si `True` : **tous les projets** peuvent voir le réseau et y brancher directement leurs VM |
+> | `router:external` | Si `External` (ou `True`) : réseau **externe**, vers l'extérieur du cloud. **Tous les projets** le voient, pour y relier leurs routeurs et y prendre des IP flottantes, mais on n'y branche pas de VM directement |
 >
-> To find a project's name from its ID: `openstack project list`
+> Pour retrouver le nom d'un projet à partir de son ID : `openstack project list`
 >
-> Reminder: here, `public` is the network's **name**, not a property.
+> Rappel : ici, `public` est le **nom** du réseau, pas une propriété.
 
-### 3.3. Ian, team A's reader
+### 3.3. Ian, lecteur de l'équipe A
 
 **[ian]**
 
@@ -497,9 +498,9 @@ openstack server create --flavor m1.tiny --image "$IMG" --network net-candace vm
 openstack network create net-ian
 ```
 
-**Q10.** Which actions succeed for ian, and which fail? Note the error message you get. Compare with the code Baron got in Q8: why does ian get a refusal (403) rather than "not found" (404)?
+**Q10.** Quelles actions réussissent pour ian, et lesquelles échouent ? Relevez le message d'erreur obtenu. Comparez avec le code obtenu par baron en Q8 : pourquoi ian reçoit-il un refus (403) et non « introuvable » (404) ?
 
-### 3.4. What a member cannot do
+### 3.4. Ce qu'un membre ne peut pas faire
 
 **[candace]**
 
@@ -511,9 +512,9 @@ openstack flavor create --vcpus 8 --ram 16384 --disk 100 m1.geant
 openstack quota set --instances 100 team-a
 ```
 
-**Q11.** Fill in the table below from your tests. For a cell not yet tested, run the given command with the corresponding identity.
+**Q11.** Complétez le tableau ci-dessous à partir de vos tests. Pour une case non encore testée, lancez la commande indiquée avec l'identité correspondante.
 
-**Preparation**: get the CirrOS image name and the IDs of `vm-candace` and `net-candace`. The commands in the table use **IDs**: a resource belonging to another project cannot be found by its name.
+**Préparation** : récupérez le nom de l'image CirrOS et les identifiants de `vm-candace` et `net-candace`. Les commandes du tableau utilisent les **ID** : une ressource d'un autre projet ne peut pas être retrouvée par son nom.
 
 ```bash
 IMG=$(openstack --os-cloud admin image list -f value -c Name | grep -i cirros | head -1)
@@ -522,195 +523,153 @@ NET_ID=$(openstack --os-cloud candace network show net-candace -f value -c id)
 echo "$IMG | $VM_ID | $NET_ID"
 ```
 
-In the last two columns, enter **Yes** if the result varies with the user's **project** (a 404 appears), or with their **role** (a 403 appears). An action can depend on both.
+Dans les deux dernières colonnes, indiquez **Oui** si le résultat varie selon le **projet** de l'utilisateur (apparition de 404), ou selon son **rôle** (apparition de 403). Une action peut dépendre des deux.
 
-`<profile>` stands for the identity being tested: admin, candace, baron or ian.
+`<profil>` désigne l'identité testée : admin, candace, baron ou ian.
 
-| # | Action | Command | admin | candace | baron | ian | Depends on project? | Depends on role? |
+| # | Action | Commande | admin | candace | baron | ian | Dépend du projet ? | Dépend du rôle ? |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | View `vm-candace` | `openstack server show $VM_ID` | | | | | | |
-| 2 | Create a VM in one's own project | `openstack server create --flavor m1.tiny --image "$IMG" --network shared --wait vm-test-<profile>` | | | | | | |
-| 3 | Stop `vm-candace` | `openstack server stop $VM_ID` | | | | | | |
-| 4 | Create a network in one's own project | `openstack network create net-test-<profile>` | | | | | | |
-| 5 | View the `net-candace` network | `openstack network show $NET_ID` | | | | | | |
-| 6 | List users | `openstack user list` | | | | | | |
-| 7 | Create a flavor | `openstack flavor create --vcpus 1 --ram 256 --disk 1 test-flavor` | | | | | | |
+| 1 | Voir `vm-candace` | `openstack server show $VM_ID` | | | | | | |
+| 2 | Créer une VM dans son projet | `openstack server create --flavor m1.tiny --image "$IMG" --network shared --wait vm-test-<profil>` | | | | | | |
+| 3 | Arrêter `vm-candace` | `openstack server stop $VM_ID` | | | | | | |
+| 4 | Créer un réseau dans son projet | `openstack network create net-test-<profil>` | | | | | | |
+| 5 | Voir le réseau `net-candace` | `openstack network show $NET_ID` | | | | | | |
+| 6 | Lister les utilisateurs | `openstack user list` | | | | | | |
+| 7 | Créer un flavor | `openstack flavor create --vcpus 1 --ram 256 --disk 1 test-flavor` | | | | | | |
 
 > [!NOTE]
-> **Row 2**: the `shared` network, created by DevStack, is visible to all projects. It lets you test VM creation with each identity, without a dedicated network per project.
+> **Ligne 2** : le réseau `shared`, créé par DevStack, est visible par tous les projets. Il permet de tester la création d'une VM avec chaque identité, sans réseau propre à chaque projet.
 >
-> **Row 3**: all four profiles act on the same VM. After each successful stop, start it again before testing the next profile. Otherwise, a profile that is allowed to stop it will get a **409 Conflict** error (VM already stopped), unrelated to its rights:
+> **Ligne 3** : les quatre profils agissent sur la même VM. Après chaque arrêt réussi, démarrez-la de nouveau avant de tester le profil suivant. Sinon, un profil qui a le droit de l'arrêter obtiendra une erreur **409 Conflict** (VM déjà arrêtée), sans rapport avec ses droits :
 >
 > ```bash
 > openstack --os-cloud candace server start $VM_ID
 > ```
 
-**Q12.** Based on the table, explain why baron gets 404s and ian gets 403s.
+**Q12.** À partir du tableau, expliquez pourquoi baron obtient des 404, et ian des 403.
 
-### 3.5. The admin case: seeing all projects
+### 3.5. Le cas d'admin : voir tous les projets
 
-Admin has the `admin` role, which allows them to administer the whole cloud. Does that mean they see the resources of all projects?
+Admin a le rôle `admin`, qui lui permet d'administrer tout le cloud. Voit-il pour autant les ressources de tous les projets ?
 
-Run these two commands and compare:
+Lancez ces deux commandes et comparez :
 
 ```bash
 openstack --os-cloud admin server list
 openstack --os-cloud admin server list --all-projects
 ```
 
-Then display the project the admin token is bound to:
+Affichez ensuite le projet auquel le jeton d'admin est lié :
 
 ```bash
 openstack --os-cloud admin token issue -c project_id
 openstack --os-cloud admin project list
 ```
 
-**Q13.** Does `vm-candace` appear in both lists? Which project is the admin token bound to? Explain why admin does not see `vm-candace` without `--all-projects`, even though they have the `admin` role.
+**Q13.** `vm-candace` apparaît-elle dans les deux listes ? À quel projet le jeton d'admin est-il lié ? Expliquez pourquoi admin ne voit pas `vm-candace` sans `--all-projects`, alors qu'il a le rôle `admin`.
 
-### 3.6. Cleaning up resources
+### 3.6. Où sont définies les règles d'accès ?
 
-Each identity deletes the resources it created. For team A's infrastructure, follow the reverse order of creation: first the VM, then the router, then the network.
+- Vous avez constaté que candace peut créer une VM et ian non, et que seul admin peut utiliser `--all-projects`. Ces décisions ne sont pas prises par Keystone : Keystone dit seulement **qui** vous êtes et **quels rôles** vous avez.
+- C'est **chaque service** (Nova, Neutron, Glance…) qui décide ensuite si vos rôles autorisent l'opération demandée, en consultant sa **politique d'accès** (*policy*).
 
-```bash
-# Use Candace's identity
-export OS_CLOUD=candace
-
-# Delete Candace's VM and wait for the deletion to finish, to free its port on net-candace
-openstack server delete --wait vm-candace
-
-# Detach the subnet from the router, which deletes the router's interface (port 10.10.1.1 on subnet-candace)
-openstack router remove subnet router-candace subnet-candace
-
-# Remove the router's external gateway, which deletes its port on the public network
-openstack router unset --external-gateway router-candace
-
-# Delete the router, now without any interface or gateway
-openstack router delete router-candace
-
-# Delete the subnet-candace subnet
-openstack subnet delete subnet-candace
-
-# Delete Candace's network (its DHCP port is deleted automatically)
-openstack network delete net-candace
-
-# Delete the test VM created by Candace on the shared network
-openstack server delete vm-test-candace
-
-# Delete the test network created by Candace
-openstack network delete net-test-candace
-
-# Use Baron's identity
-export OS_CLOUD=baron
-
-# Delete the test VM created by Baron in his own project
-openstack server delete vm-test-baron
-
-# Delete the test network created by Baron in his own project
-openstack network delete net-test-baron
-
-# Use the admin identity
-export OS_CLOUD=admin
-
-# Delete the test VM created by admin in its own project
-openstack server delete vm-test-admin
-
-# Delete the test network created by admin in its own project
-openstack network delete net-test-admin
-
-# Delete the test flavor created by admin
-openstack flavor delete test-flavor
-```
-
-> [!TIP]
-> **If you get stuck**
-> If a deletion fails or you are running out of time, the `clean_lab02.sh` script (available in this folder) runs all the cleanup commands above, in the right order:
->
-> ```bash
-> chmod +x clean_lab02.sh
-> ./clean_lab02.sh
-> ```
->
-> The script skips resources that are already deleted: you can run it even after a partial cleanup. Read its content before running it: every command is commented.
-
-### 3.7. Where are the access rules defined?
-
-- You observed that candace can create a VM and ian cannot, and that only admin can use `--all-projects`. These decisions are not made by Keystone: Keystone only says **who** you are and **which roles** you have.
-- It is **each service** (Nova, Neutron, Glance…) that then decides whether your roles allow the requested operation, by consulting its **access policy**.
-
-| Concept | Meaning |
+| Notion | Signification |
 | --- | --- |
-| **Access policy** | Set of rules specific to each service: for each API operation, the condition to meet |
-| **Rule** | A line of the form `"name": "condition"` |
-| **Default rules** | Written in the service's code; they apply as long as the administrator does not change them |
-| **`policy.yaml`** | File (for example `/etc/nova/policy.yaml`) where the administrator can override some rules |
+| **Politique d'accès** (*policy*) | Ensemble de règles propre à chaque service : pour chaque opération de l'API, la condition à remplir |
+| **Règle** | Une ligne de la forme `"nom": "condition"` |
+| **Règles par défaut** | Écrites dans le code du service ; elles s'appliquent tant que l'administrateur ne les modifie pas |
+| **`policy.yaml`** | Fichier (par exemple `/etc/nova/policy.yaml`) où l'administrateur peut remplacer certaines règles |
 
-**Step 1: display the rules for two of the tested operations**
+**Étape 1 : afficher les règles de deux opérations testées**
 
-The `oslopolicy-sample-generator` tool displays all of a service's default rules. It is installed in DevStack's Python environment: call it by its full path.
+L'outil `oslopolicy-sample-generator` affiche toutes les règles par défaut d'un service. Il est installé dans l'environnement Python de DevStack : on l'appelle par son chemin complet.
 
 ```bash
 POLICY=/opt/stack/data/venv/bin/oslopolicy-sample-generator
 
-# Action: create a VM
+# Action : créer une VM
 $POLICY --namespace nova | grep 'servers:create"'
 
-# Action: list the VMs of all projects (--all-projects)
+# Action : lister les VM de tous les projets (--all-projects)
 $POLICY --namespace nova | grep all_tenants
 ```
 
-**How to read a rule**
+**Clés de lecture d'une règle**
 
-| Element | Meaning |
+| Élément | Signification |
 | --- | --- |
-| `#` at the start of a line | Default value, active as long as a `policy.yaml` does not override it |
-| `rule:<name>` | Reference: "apply the rule named `<name>`", defined elsewhere in the policy |
-| `role:<role>` | The user must have this role |
-| `project_id:%(project_id)s` | The project of the user's token must be the project of the target resource |
-| `and` / `or` | Both conditions / either one |
+| `#` en début de ligne | Valeur par défaut, active tant qu'un `policy.yaml` ne la remplace pas |
+| `rule:<nom>` | Renvoi : « appliquer la règle nommée `<nom>` », définie ailleurs dans la politique |
+| `role:<rôle>` | L'utilisateur doit avoir ce rôle |
+| `project_id:%(project_id)s` | Le projet du jeton de l'utilisateur doit être celui de la ressource visée |
+| `and` / `or` | Les deux conditions / l'une des deux |
 
-**Step 2: break down the VM creation rule**
+**Étape 2 : décomposer la règle de création d'une VM**
 
-In step 1, the VM creation rule displays:
+À l'étape 1, la règle de création d'une VM affiche :
 
 ```
 #"os_compute_api:servers:create": "rule:project_member_or_admin"
 ```
 
-It contains no role: it refers to another rule, `project_member_or_admin`. To find out what it actually requires, display that rule:
+Elle ne contient aucun rôle : elle renvoie à une autre règle, `project_member_or_admin`. Pour savoir ce qu'elle exige vraiment, il faut afficher cette règle :
 
 ```bash
 $POLICY --namespace nova | grep '^#"project_member_or_admin"'
 ```
 
-This rule in turn refers to two other rules. Display them as well:
+Cette règle renvoie elle-même à deux autres règles. Affichez-les à leur tour :
 
 ```bash
 $POLICY --namespace nova | grep -E '^#"(project_member_api|context_is_admin)"'
 ```
 
-This time you get basic conditions (`role:…`, `project_id:…`): the breakdown is complete.
+Vous obtenez cette fois des conditions de base (`role:…`, `project_id:…`) : la décomposition est terminée.
 
 **Q14.**
 
-a) Draw the VM creation rule as a tree, from `os_compute_api:servers:create` down to the basic conditions. Translate it into a plain English sentence.
+a) Représentez la règle de création d'une VM sous forme d'arbre, de `os_compute_api:servers:create` jusqu'aux conditions de base. Traduisez-la en une phrase en français.
 
 ```
 os_compute_api:servers:create
 └── rule:
     ├── rule: ---
     │     └── role: ---
-    └── OR rule: ---
+    └── OU rule: ---
           └── role: ---
 ```
 
-b) Using your tree, fill in the table (Yes / No), then explain why candace can create a VM in team-a, while ian (same project, `reader` role) and baron (`member` role, but project team-b) cannot.
+b) À l'aide de votre arbre, complétez le tableau (Oui / Non), puis expliquez pourquoi candace peut créer une VM dans team-a, alors que ian (même projet, rôle `reader`) et baron (rôle `member`, mais projet team-b) ne le peuvent pas.
 
-| User | Has the `member` role? | Is their token bound to project team-a? | Has the `admin` role? | Creation allowed? |
+| Utilisateur | A le rôle `member` ? | Son jeton est-il lié au projet team-a ? | A le rôle `admin` ? | Création autorisée ? |
 | --- | --- | --- | --- | --- |
 | candace | | | | |
 | ian | | | | |
 | baron | | | | |
 
-For each refusal, state **which condition** of the tree is not met.
+Pour chaque refus, indiquez **quelle condition** de l'arbre n'est pas remplie.
 
-c) In step 1, which rule protects `--all-projects`? Explain why only admin can use it.
+c) À l'étape 1, quelle règle protège `--all-projects` ? Expliquez pourquoi seul admin peut l'utiliser.
+
+
+---
+
+## Partie 4 — Nettoyage
+
+Supprimez toutes les ressources créées pendant ce TP avec le script commun `purge_all.sh` (voir [common/purge-all.md](../common/purge-all.md)). Il supprime aussi les objets Keystone créés dans ce TP : les projets `team-a` et `team-b`, les utilisateurs candace, baron et ian, et le groupe `ops`.
+
+Si le script n'est pas encore sur votre instance EC2, récupérez-le :
+
+```bash
+cd ~
+wget -O purge_all.sh https://raw.githubusercontent.com/maymounabensaid/cloud-native-infra-labs/main/common/purge_all.sh
+chmod +x purge_all.sh
+```
+
+Lancez la purge :
+
+```bash
+~/purge_all.sh --yes
+```
+
+ 
