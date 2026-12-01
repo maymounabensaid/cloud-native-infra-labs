@@ -15,7 +15,8 @@ source ~/devstack/openrc admin admin > /dev/null 2>&1
 
 KEEP_PROJECTS="admin demo alt_demo service invisible_to_admin"
 KEEP_USERS="admin demo alt_demo"
-KEEP_IMAGE_PATTERN="cirros"
+# Images kept (case-insensitive regex): CirrOS and the Ubuntu image used from Lab 07 onwards
+KEEP_IMAGE_REGEX='cirros|ubuntu-24\.04'
 KEEP_FLAVOR_REGEX='^(m1\.|ds[0-9]|cirros256)'
 
 # DevStack network objects kept: "name@project"
@@ -82,11 +83,11 @@ for ID in $(openstack volume list --all-projects -f value -c ID); do
   fi
 done
 
-echo "[6/13] Images (except CirrOS)"
+echo "[6/13] Images (except CirrOS and ubuntu-24.04)"
 while IFS= read -r ID; do
   [ -z "$ID" ] && continue
   NAME=$(openstack image show "$ID" -f value -c name 2>/dev/null)
-  [[ "${NAME,,}" == *"$KEEP_IMAGE_PATTERN"* ]] && continue
+  [[ "${NAME,,}" =~ $KEEP_IMAGE_REGEX ]] && continue
   run openstack image set --unprotected "$ID"
   run openstack image delete "$ID"
 done < <(openstack image list -f value -c ID)
