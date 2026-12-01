@@ -548,67 +548,20 @@ ssh -i ~/key-lab03.pem ubuntu@$FIP_CLONE "cat /var/www/index.html"
 
 ## Nettoyage
 
-Supprimez toutes les ressources créées pendant ce lab avec le script fourni, depuis le **premier terminal** (`admin`) :
+Supprimez toutes les ressources créées pendant ce TP avec le script commun `purge_all.sh` (voir [common/purge-all.md](../common/purge-all.md)). Il supprime aussi les objets Keystone créés dans ce TP : les projets `team-a` et `team-b`, les utilisateurs candace, baron et ian, et le groupe `ops`.
 
-```bash 
-source ~/devstack/openrc admin admin bash clean_lab03.sh 
-``` 
-
-> L'ordre compte : une ressource ne peut être supprimée tant qu'une autre en dépend (instance → IP flottante → routeur → réseau…). De plus, supprimer un projet **ne supprime pas** ses ressources : elles resteraient orphelines. Ouvrez `cleanup.sh` pour voir l'ordre suivi. 
-> 
-
-### Nettoyage manuel (si le script échoue ou pour procéder étape par étape)
-
-### a) Instances, images et IP flottantes
+Si le script n'est pas encore sur votre instance EC2, récupérez-le :
 
 ```bash
-openstack server delete vm-web vm-web-clone --wait
-openstack image delete snap-vm-web ubuntu-24.04-minimal
-
-# IP flottantes du lab (supprimer une instance ne les libère pas)
-openstack floating ip delete $FIP $FIP_CLONE
+cd ~
+wget -O purge_all.sh https://raw.githubusercontent.com/maymounabensaid/cloud-native-infra-labs/main/common/purge_all.sh
+chmod +x purge_all.sh
 ```
 
-> Si les variables `FIP` et `FIP_CLONE` ont été perdues (nouveau terminal), repérez les IP flottantes non associées avec `openstack floating ip list --status DOWN`, puis supprimez-les par leur ID.
-
-### b) Réseau et accès
+Lancez la purge :
 
 ```bash
-# Routeur, puis réseau (le sous-réseau est supprimé avec le réseau)
-openstack router remove subnet router-lab03 subnet-lab03
-openstack router unset --external-gateway router-lab03
-openstack router delete router-lab03
-openstack network delete net-lab03
-
-# Groupe de sécurité, paire de clés et fichiers locaux
-openstack security group delete sg-lab03
-openstack keypair delete key-lab03
-rm -f ~/key-lab03.pem ~/web-init.yaml
+~/purge_all.sh --yes
 ```
 
-### c) Gabarits, utilisateur et projet
-
-```bash
-openstack flavor delete lab03.small lab03.medium lab03.private
-
-# Groupe de sécurité "default" créé automatiquement dans le projet
-openstack security group delete $(openstack security group list --project project-lab03 -f value -c ID)
-
-openstack user delete student-lab03
-openstack project delete project-lab03
-```
-
-### d) Vérification
-
-```bash
-openstack server list --all-projects
-openstack floating ip list
-openstack router list
-openstack network list
-openstack image list
-openstack flavor list
-```
-
-Seules les ressources d'origine de DevStack doivent apparaître (réseaux `public`, `private`, `shared`, image `cirros`, gabarits `m1.*`…).
-
-> Le fichier `ubuntu-24.04-minimal-cloudimg-amd64.img` peut être conservé : il évitera un nouveau téléchargement en cas de besoin.
+ 
