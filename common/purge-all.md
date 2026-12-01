@@ -2,7 +2,7 @@
 
 Chaque TP suppose que les ressources créées lors des TP précédents ont été supprimées. Si une étape de nettoyage a été oubliée ou a échoué, les ressources restantes peuvent provoquer des erreurs au TP suivant : noms déjà utilisés, adresses IP déjà prises, mémoire ou quotas occupés par des instances oubliées.
 
-`purge_all.sh` supprime toutes les ressources créées par les TP et conserve uniquement ce que DevStack a créé lui-même (les réseaux `public`, `private` et `shared`, `router1`, les groupes de sécurité par défaut et les gabarits). Il remplace les scripts de nettoyage de chaque TP quand vous n'êtes pas sûr de ce qui reste.
+`purge_all.sh` supprime toutes les ressources créées par les TP et conserve uniquement ce que DevStack a créé lui-même (les réseaux `public`, `private` et `shared`, `router1`, les groupes de sécurité par défaut et les gabarits), ainsi que l'image `ubuntu-24.04` utilisée à partir du Lab 07. Il remplace les scripts de nettoyage de chaque TP quand vous n'êtes pas sûr de ce qui reste.
 
 Suivez cette procédure au début de chaque TP, **après** [restore-after-reboot.md](restore-after-reboot.md) si votre instance EC2 a été arrêtée.
 
