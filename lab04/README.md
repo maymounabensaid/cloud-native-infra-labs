@@ -742,13 +742,18 @@ Enfin, détachez le volume restauré dans Horizon (**Manage Attachments → Deta
 ---
 ## Partie 9 — Nettoyage
 
-Chaque lab doit laisser le projet propre pour que le lab suivant puisse repartir de zéro. Téléchargez et exécutez le script de nettoyage :
+Chaque lab doit laisser le projet propre pour que le lab suivant puisse repartir de zéro. Exécutez le script de nettoyage sur votre instance EC2 :
 
 ```bash
 cd ~
-wget -O clean_lab04.sh https://raw.githubusercontent.com/maymounabensaid/cloud-native-infra-labs/main/lab04/clean_lab04.sh
-chmod +x clean_lab04.sh       # rend le script exécutable
-./clean_lab04.sh
+wget -O purge_all.sh https://raw.githubusercontent.com/maymounabensaid/cloud-native-infra-labs/main/common/purge_all.sh
+chmod +x purge_all.sh
+```
+
+Lancez la purge :
+
+```bash
+~/purge_all.sh --yes
 ```
 
 Le script affiche à la fin les ressources restantes du projet. Seuls les objets créés par DevStack (`public`, `private`, `shared`, `router1`, groupe `default`) doivent subsister.
