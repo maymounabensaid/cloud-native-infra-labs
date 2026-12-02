@@ -1,0 +1,113 @@
+# Lab 08 — Application Guestbook : 3 microservices
+# D'après l'exemple officiel de Kubernetes (kubernetes.io/docs/tutorials/stateless-application/guestbook/)
+#   frontend       : page web PHP (sans état)           — Service NodePort 30080
+#   redis-leader   : base Redis qui reçoit les écritures — Service ClusterIP
+#   redis-follower : copies Redis qui servent les lectures — Service ClusterIP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis-leader
+  labels: {app: redis, role: leader, tier: backend}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: redis, role: leader}
+  template:
+    metadata:
+      labels: {app: redis, role: leader, tier: backend}
+    spec:
+      containers:
+        - name: leader
+          image: "registry.k8s.io/redis@sha256:cb111d1bd870a6a471385a4a69ad17469d326e9dd91e0e455350cacf36e1b3ee"
+          resources:
+            requests: {cpu: 100m, memory: 100Mi}
+          ports:
+            - containerPort: 6379
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis-leader
+  labels: {app: redis, role: leader, tier: backend}
+spec:
+  selector: {app: redis, role: leader}
+  ports:
+    - port: 6379
+      targetPort: 6379
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis-follower
+  labels: {app: redis, role: follower, tier: backend}
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app: redis, role: follower}
+  template:
+    metadata:
+      labels: {app: redis, role: follower, tier: backend}
+    spec:
+      containers:
+        - name: follower
+          image: us-docker.pkg.dev/google-samples/containers/gke/gb-redis-follower:v2
+          resources:
+            requests: {cpu: 100m, memory: 100Mi}
+          ports:
+            - containerPort: 6379
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis-follower
+  labels: {app: redis, role: follower, tier: backend}
+spec:
+  selector: {app: redis, role: follower}
+  ports:
+    - port: 6379
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+  labels: {app: guestbook, tier: frontend}
+spec:
+  replicas: 3
+  selector:
+    matchLabels: {app: guestbook, tier: frontend}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1          # au plus 1 pod en plus pendant une mise à jour
+      maxUnavailable: 0    # jamais moins de pods prêts que demandé
+  template:
+    metadata:
+      labels: {app: guestbook, tier: frontend}
+    spec:
+      containers:
+        - name: php-redis
+          image: us-docker.pkg.dev/google-samples/containers/gke/gb-frontend:v5
+          env:
+            - name: GET_HOSTS_FROM
+              value: "dns"       # trouver Redis par son nom DNS (nom du Service)
+          resources:
+            requests: {cpu: 250m, memory: 100Mi}
+          ports:
+            - containerPort: 80
+          readinessProbe:
+            httpGet: {path: /, port: 80}
+            periodSeconds: 3
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+  labels: {app: guestbook, tier: frontend}
+spec:
+  type: NodePort
+  selector: {app: guestbook, tier: frontend}
+  ports:
+    - port: 80
+      targetPort: 80
+      nodePort: 30080
