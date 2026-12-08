@@ -1,11 +1,11 @@
 # Lab 08 — Kubernetes sur OpenStack : déployer, faire évoluer et observer une application
 
-## Objectifs
 
+## Objectifs
 
 - Recréer le cluster du Lab 07 en une seule commande avec OpenTofu ;
 - Déployer une application composée de **trois microservices** ;
-- Observer cinq capacités de la plateforme : **état désiré**, **découverte de services**, **auto-réparation**, **mise à l'échelle**, **mise à jour sans coupure** ;
+- Observer quatre capacités de la plateforme : **état désiré**, **découverte de services**, **auto-réparation**, **mise à l'échelle** ;
 - Utiliser les outils d'**observabilité** de Kubernetes (événements, journaux, métriques) pour comprendre ce que fait la plateforme ;
 - Dire, pour chaque capacité, **quelle couche** (Kubernetes ou OpenStack) en est responsable.
 > Les objets Kubernetes (Deployment, Service…) ne sont pas étudiés en détail ici : le manifest est fourni. On s'intéresse à **ce que fait la plateforme**, pas à la façon d'écrire les fichiers.
@@ -13,17 +13,15 @@
 ## L'application : Guestbook
 
 *Guestbook* (livre d'or) est l'application d'exemple de la [documentation Kubernetes](https://kubernetes.io/docs/tutorials/stateless-application/guestbook/), adaptée pour ce lab. On y écrit des messages qui sont enregistrés dans une base Redis. Elle est découpée en trois microservices, chacun avec son propre Deployment et son propre Service :
+<img src="images/lab08-guestbook.png" width="90%">
 
-
-| Microservice     | Rôle                                                  | Réplicas | Service (type, port)              | Étiquettes des pods                            | Sélecteur du Service (`spec.selector`) | Avec ou sans état |
-| ---------------- | ----------------------------------------------------- | -------- | --------------------------------- | ---------------------------------------------- | -------------------------------------- | ----------------- |
-| `frontend`       | page web (PHP) : reçoit les requêtes des utilisateurs | 3        | NodePort : `80` (`nodePort: 30080`) | `app: guestbook`, `tier: frontend`             | `app: guestbook`, `tier: frontend`     | **sans état**     |
-| `redis-leader`   | base Redis qui reçoit les **écritures**               | 1        | ClusterIP (interne) : `6379`      | `app: redis`, `role: leader`, `tier: backend`  | `app: redis`, `role: leader`           | **avec état**     |
-| `redis-follower` | copies de Redis qui servent les **lectures**          | 2        | ClusterIP (interne) : `6379`      | `app: redis`, `role: follower`, `tier: backend`| `app: redis`, `role: follower`         | **avec état**     |
+| Microservice     | Rôle                                                  | Réplicas | Service (type, port)                | Étiquettes des pods                             | Sélecteur du Service (`spec.selector`) | Avec ou sans état |
+| ---------------- | ----------------------------------------------------- | -------- | ----------------------------------- | ----------------------------------------------- | -------------------------------------- | ----------------- |
+| `frontend`       | page web (PHP) : reçoit les requêtes des utilisateurs | 3        | NodePort : `80` (`nodePort: 30080`) | `app: guestbook`, `tier: frontend`              | `app: guestbook`, `tier: frontend`     | **sans état**     |
+| `redis-leader`   | base Redis qui reçoit les **écritures**               | 1        | ClusterIP (interne) : `6379`        | `app: redis`, `role: leader`, `tier: backend`   | `app: redis`, `role: leader`           | **avec état**     |
+| `redis-follower` | copies de Redis qui servent les **lectures**          | 2        | ClusterIP (interne) : `6379`        | `app: redis`, `role: follower`, `tier: backend` | `app: redis`, `role: follower`         | **avec état**     |
 
 > Le Service envoie le trafic à tous les pods dont les étiquettes correspondent à son **sélecteur**. Les pods Redis portent tous `app: redis` : c'est l'étiquette `role` qui distingue le leader des followers.
-
-<img src="images/lab08-guestbook.png" width="90%">
 
 
 ## Organisation : deux terminaux
@@ -85,7 +83,7 @@ ls ~/.ssh/lab07 ~/.ssh/lab07.pub
 
 Au Lab 07, vous avez construit le cluster à la main : une vingtaine de commandes. Le dossier `lab07/tofu` décrit **exactement la même infrastructure** avec OpenTofu, et installe k3s automatiquement au démarrage des VM grâce à cloud-init.
 
-**(T1) Télécharger le projet OpenTofu**
+**a). (T1) Télécharger le projet OpenTofu**
 
 ```bash
 mkdir -p ~/lab08-tofu && cd ~/lab08-tofu
@@ -93,32 +91,32 @@ curl -sL https://github.com/maymounabensaid/cloud-native-infra-labs/archive/refs
   | tar -xz --strip-components=3 cloud-native-infra-labs-main/lab07/tofu
 ```
 
-**(T1) Préparer le fichier de variables**
+**b). (T1) Préparer le fichier de variables**
 
 ```bash
 cp terraform.tfvars.example terraform.tfvars
 cat terraform.tfvars        # cloud = "demo", agent_count = 1, public_key_path = "~/.ssh/lab07.pub"
 ```
 
-**(T1) Initialiser le projet** (téléchargement des providers)
+**c). (T1) Initialiser le projet** (téléchargement des providers)
 
 ```bash
 tofu init
 ```
 
-**(T1) Créer l'infrastructure**, en mesurant le temps nécessaire :
+**d). (T1) Créer l'infrastructure**, en mesurant le temps nécessaire :
 
 ```bash
 time tofu apply
 ```
 
-**(T1) Afficher les adresses du cluster**
+**e). (T1) Afficher les adresses du cluster**
 
 ```bash
 tofu output
 ```
 
-**(T1) Enregistrer les adresses du serveur et de l'agent**
+**f). (T1) Enregistrer les adresses du serveur et de l'agent**
 
 ```bash
 cat > ~/lab08.env <<EOF
@@ -132,13 +130,13 @@ source ~/lab08.env && cat ~/lab08.env
 
 > Dans tout nouveau terminal sur l'EC2 : `export OS_CLOUD=demo` et `source ~/lab08.env`.
 
-**(T1) Attendre la fin de l'installation de k3s sur le serveur**
+**g). (T1) Attendre la fin de l'installation de k3s sur le serveur**
 
 ```bash
 ssh $FIP 'cloud-init status --wait; cat /var/tmp/k3s-ready'
 ```
 
-**(T1) Attendre la fin de l'installation de k3s sur l'agent**, en rebond par le serveur :
+**h). (T1) Attendre la fin de l'installation de k3s sur l'agent**, en rebond par le serveur :
 
 ```bash
 ssh -J $FIP $AGENT_IP 'cloud-init status --wait; cat /var/tmp/k3s-ready'
@@ -148,7 +146,7 @@ ssh -J $FIP $AGENT_IP 'cloud-init status --wait; cat /var/tmp/k3s-ready'
 
 > Si `ssh` répond `Connection refused`, la VM n'a pas fini de démarrer : attendez une minute et relancez. Si `ssh` signale `REMOTE HOST IDENTIFICATION HAS CHANGED`, supprimez l'ancienne clé d'hôte : `ssh-keygen -R $FIP` (ou `ssh-keygen -R $AGENT_IP` pour l'agent).
 
-**(T2) Ouvrir le second terminal et se connecter au serveur**
+**i). (T2) Ouvrir le second terminal et se connecter au serveur**
 
 Ouvrez un nouveau terminal sur l'EC2. Comme tout nouveau terminal, il ne connaît pas encore les variables de `~/lab08.env` : chargez-les, puis connectez-vous au serveur.
 
@@ -158,7 +156,7 @@ source ~/lab08.env && ssh $FIP
 
 > `source` s'exécute sur l'EC2, **avant** la connexion : il donne sa valeur à `$FIP`. À partir de l'invite `ubuntu@k3s-server`, T2 est sur le serveur, et toutes les commandes `(T2)` suivantes s'y exécutent.
 
-**(T2) Vérifier le cluster**
+**j). (T2) Vérifier le cluster**
 
 ```bash
 kubectl get nodes -o wide   # 2 nœuds Ready
@@ -169,7 +167,7 @@ kubectl get nodes -o wide   # 2 nœuds Ready
 
 On **décrit** l'application voulue (3 Deployments, 3 Services) dans un seul fichier, et on le donne à Kubernetes. C'est tout.
 
-**(T2) Créer le manifest**
+**a). (T2) Créer le manifest**
 
 Le manifest de l'application est fourni dans le dépôt du cours : [`lab08/k8s/guestbook.yaml`](k8s/guestbook.yaml). Créez le fichier sur le serveur, puis collez-y son contenu :
 
@@ -179,25 +177,25 @@ nano ~/guestbook.yaml
 
 > Sur GitHub, ouvrez `lab08/k8s/guestbook.yaml`, cliquez sur le bouton **Copy raw file**, puis collez dans `nano` (clic droit, ou `Ctrl+Shift+V`). Enregistrez avec `Ctrl+O`, `Entrée`, puis quittez avec `Ctrl+X`.
 
-**(T2) Vérifier le fichier**
+**b). (T2) Vérifier le fichier**
 
 ```bash
 grep -E "^kind:|^  name:" ~/guestbook.yaml      # attendu : 3 Deployments et 3 Services
 ```
 
-**(T2) Envoyer le manifest à Kubernetes**
+**c). (T2) Envoyer le manifest à Kubernetes**
 
 ```bash
 kubectl apply -f ~/guestbook.yaml
 ```
 
-**(T2) Afficher les objets créés**
+**d). (T2) Afficher les objets créés**
 
 ```bash
 kubectl get deployments,services
 ```
 
-**(T2) Suivre le démarrage des pods**
+**e). (T2) Suivre le démarrage des pods**
 
 ```bash
 kubectl get pods -o wide -w        # attendre que tous soient Running, puis Ctrl+C
@@ -205,7 +203,7 @@ kubectl get pods -o wide -w        # attendre que tous soient Running, puis Ctrl
 
 > Le premier déploiement télécharge les images des conteneurs : comptez quelques minutes.
 
-**(T1) Ce qu'OpenStack a fait pendant ce temps** — comparez avec la situation avant le déploiement :
+**f). (T1) Ce qu'OpenStack a fait pendant ce temps** — comparez avec la situation avant le déploiement :
 
 ```bash
 openstack server list
@@ -215,7 +213,6 @@ openstack port list --network k3s-net -c "Fixed IP Addresses" -c device_owner
 > **Q1.** Combien de pods ont été créés, et sur quels nœuds ? Combien de VM et de ports OpenStack a-t-il créés pour les héberger ? Qui a choisi le nœud de chaque pod ?
 
 ---
-
 ## 3. Découverte de services : les microservices se trouvent par leur nom
 
 **a). (T1) Écrire un message.** Le frontal l'enregistre dans `redis-leader` :
@@ -449,51 +446,7 @@ kubectl get pods -l tier=frontend -o wide
 **(T2) Revenir à 3 réplicas** (même commande de base qu'en 5.2).
 
 ---
-## 6. Mise à jour sans coupure d'un seul microservice
-
-**a). (T1) Lancer une boucle de requêtes**, et la laisser tourner pendant toute la section :
-
-```bash
-while true; do
-  curl -s -o /dev/null -w "%{http_code} " --max-time 1 "http://$FIP:30080/guestbook.php?cmd=get&key=guestbook"
-  sleep 0.3
-done
-```
-
-> Chaque requête réussie affiche `200`. Un échec afficherait `000` ou `5xx`.
-
-**b). (T2) Mettre à jour la configuration du frontal** — ajoutez la variable d'environnement `APP_VERSION=v2` au Deployment `frontend`. Commande de base :
-
-```bash
-kubectl set env deployment/<nom-du-deployment> <VARIABLE>=<valeur>
-```
-
-> La variable `APP_VERSION` est bien ajoutée aux nouveaux pods, mais le programme PHP du frontal ne s'en sert pas : les réponses de l'application restent identiques. Pour Kubernetes, en revanche, toute modification du **template des pods** (variable, image…) est une **nouvelle version** du Deployment : il la déploie exactement comme il déploierait une nouvelle image (`kubectl set image`). Changer le nombre de réplicas, lui, ne crée pas de nouvelle version.
-
-**c). (T2) Suivre le remplacement des pods**
-
-```bash
-kubectl rollout status deployment/frontend
-```
-
-**d). (T2) Comparer les versions du frontal** — combien de ReplicaSets existent, et combien de pods compte chacun ?
-
-```bash
-kubectl get replicasets -l tier=frontend
-```
-
-**e). (T2) Vérifier les autres microservices** — les pods Redis ont-ils été remplacés (regardez leur `AGE`) ?
-
-```bash
-kubectl get pods -l app=redis
-```
-
-**f). (T1) Arrêter la boucle** avec `Ctrl+C`.
-
-> **Q5.** Avez-vous vu un code autre que `200` pendant la mise à jour ? Combien de pods `frontend` ont été remplacés, et dans quel ordre ? Les pods Redis ont-ils été touchés ? Comparez avec OpenStack : comment mettriez-vous à jour une application installée dans une VM Nova, sans coupure ?
-
----
-## 7. Synthèse
+## 6. Synthèse
 
 Complétez ce tableau à partir de vos observations :
 
@@ -508,9 +461,7 @@ Complétez ce tableau à partir de vos observations :
 | Mettre à jour un service sans coupure | | |
 | Rendre l'application joignable depuis l'extérieur | | |
 
----
-
-## 8. Nettoyage (obligatoire)
+## 7. Nettoyage (obligatoire)
 
 **a). (T2) Supprimer l'application**
 
