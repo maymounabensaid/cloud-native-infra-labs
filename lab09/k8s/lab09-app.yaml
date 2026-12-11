@@ -1,0 +1,58 @@
+# Lab 09 - application déployée depuis le registre privé de la VM "usine"
+# REGISTRE est remplacé par <IP privée de usine>:5000 avant le déploiement
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lab09-app
+  labels:
+    app: lab09-app
+spec:
+  replicas: 3
+  minReadySeconds: 5            # un nouveau pod doit rester prêt 5 s avant d'être compté comme disponible
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1               # au plus 1 pod en plus pendant la mise à jour
+      maxUnavailable: 0         # jamais moins de 3 pods disponibles
+  selector:
+    matchLabels:
+      app: lab09-app
+  template:
+    metadata:
+      labels:
+        app: lab09-app
+    spec:
+      terminationGracePeriodSeconds: 10
+      containers:
+        - name: web
+          image: REGISTRE/lab09-app:v1
+          ports:
+            - containerPort: 8080
+          readinessProbe:       # le pod ne reçoit du trafic que s'il répond sur /healthz
+            httpGet:
+              path: /healthz
+              port: 8080
+            periodSeconds: 2
+          lifecycle:
+            preStop:            # laisse au Service le temps de retirer le pod avant son arrêt
+              exec:
+                command: ["sleep", "3"]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 32Mi
+            limits:
+              memory: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: lab09-app
+spec:
+  type: NodePort
+  selector:
+    app: lab09-app
+  ports:
+    - port: 80
+      targetPort: 8080
+      nodePort: 30090
