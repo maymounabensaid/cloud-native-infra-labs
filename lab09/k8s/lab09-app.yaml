@@ -1,5 +1,5 @@
-# Lab 09 - application déployée depuis le registre privé de la VM "usine"
-# REGISTRE est remplacé par <IP privée de usine>:5000 avant le déploiement
+# Lab 09 - application déployée depuis le registre privé de la VM "build-vm"
+# REGISTRE est remplacé par <IP privée de build-vm>:5000 avant le déploiement
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -9,6 +9,7 @@ metadata:
 spec:
   replicas: 3
   minReadySeconds: 5            # un nouveau pod doit rester prêt 5 s avant d'être compté comme disponible
+  progressDeadlineSeconds: 90   # déclare la mise à jour en échec après 90 s sans progrès (600 s par défaut)
   strategy:
     type: RollingUpdate
     rollingUpdate:
