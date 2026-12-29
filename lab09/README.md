@@ -1,14 +1,19 @@
-# Lab 09 — Du code au déploiement : conteneurs, registre et déploiement continu
+# Lab 09 — Du code au déploiement : conteneurs et registre d'images privé
 
 ## Objectifs
 
-- Recréer le cluster k3s avec OpenTofu, puis ajouter **hors du cluster** une VM `build-vm` qui construit et stocke les images ;
-- Héberger un **registre d'images privé** sur cette VM, avec ses données sur un **volume Cinder** et un accès limité par un **groupe de sécurité** ;
-- Construire une image, la publier dans le registre, et la faire télécharger par les nœuds k3s ;
-- Mettre à jour l'application **sans coupure**, puis survivre à une **version défectueuse** : la diagnostiquer (état des pods, journaux) et revenir en arrière ;
-- Dire, pour chaque étape, **quelle couche** (Infrastructure, Plateforme, Exploitation) en est responsable.
+À la fin de ce lab, vous saurez :
 
-> Au Lab 08, toutes les images venaient d'Internet (Docker Hub). Ici, c'est **vous** qui produisez les images, et elles ne quittent jamais votre infrastructure OpenStack.
+- recréer un cluster k3s avec OpenTofu et **vérifier** qu'il est prêt ;
+- préparer dans OpenStack l'infrastructure d'un registre : une VM **hors du cluster**, un **volume Cinder** pour ses données, un **groupe de sécurité** qui limite son accès aux nœuds ;
+- héberger un **registre d'images privé** sur cette VM ;
+- construire une image à partir du code d'une application, la tester, puis la **publier** dans le registre ;
+- configurer les nœuds k3s pour qu'ils téléchargent cette image, et **déployer** l'application ;
+- dire, pour chaque étape, **quelle couche** (Infrastructure, Plateforme, Applicatif) en est responsable.
+
+> Au Lab 08, toutes les images venaient d'Internet (Docker Hub). Ici, c'est **vous** qui produisez l'image de l'application, et elle ne quitte jamais votre infrastructure OpenStack.
+
+> Le **Lab 10** reprend directement les ressources de ce lab pour mettre à jour l'application, provoquer des pannes et l'observer avec Prometheus et Grafana.
 
 ## L'architecture du lab
 
@@ -19,8 +24,34 @@
 | -------------------------- | --------------------------------------------------------------------- |
 | Infrastructure (OpenStack) | VM `build-vm`, volume Cinder, groupe de sécurité `build-sg`           |
 | Plateforme                 | registre d'images, configuration des nœuds k3s, Deployment et Service |
-| Exploitation               | mise à jour sans coupure, diagnostic, retour arrière                  |
-| Applicatif                 | une petite application Python, en trois versions                      |
+| Applicatif                 | une petite application Python et son image                            |
+
+
+## L'application : `lab09-app`
+
+`lab09-app` est un petit service web écrit en Python, en un seul fichier (`app.py`) et sans bibliothèque externe. Il est volontairement très simple : l'objectif du lab n'est pas l'application elle-même, mais **le chemin de son code jusqu'au cluster**.
+
+Quand on l'interroge, il répond qui il est :
+
+```json
+{"app": "lab09-app", "version": "1.0", "build": "manuel", "pod": "lab09-app-7c9d8b6f5-x2k4p"}
+```
+
+| Champ     | Ce qu'il indique                 | D'où vient la valeur                          |
+| --------- | -------------------------------- | --------------------------------------------- |
+| `app`     | le nom de l'application          | du code                                       |
+| `version` | la version qui répond            | du code (`VERSION` dans `app.py`)             |
+| `build`   | l'identifiant de la construction | de l'image (`ARG BUILD` dans le `Dockerfile`) |
+| `pod`     | le pod qui a traité la requête   | de Kubernetes (nom d'hôte du conteneur)       |
+
+> Grâce à cette réponse, un simple `curl` montre **quelle version** est déployée et **quel pod** a répondu.
+
+Le service écoute sur le port **8080** et propose deux routes :
+
+| Route      | Réponse           | Utilisée par                                                    |
+| ---------- | ----------------- | --------------------------------------------------------------- |
+| `/`        | le JSON ci-dessus | les utilisateurs (`curl`)                                       |
+| `/healthz` | `ok`              | Kubernetes, pour savoir si le pod est prêt à recevoir du trafic |
 
 ## Organisation : trois terminaux
 
@@ -28,23 +59,21 @@
 | -------- | -------------------------------------------- | -------------------------------------------------------- |
 | **T1**   | sur l'EC2                                    | commandes `openstack`, `tofu`, `curl` vers l'application |
 | **T2**   | sur le serveur k3s (`ssh $FIP`)              | commandes `kubectl`                                      |
-| **T3**   | sur la VM de build (`ssh -J $FIP $BUILD_IP`) | commandes `docker`, construction des images              |
+| **T3**   | sur la VM de build (`ssh -J $FIP $BUILD_IP`) | commandes `docker`, construction de l'image              |
 
 > Dans chaque bloc de commandes, l'en-tête **(T1)**, **(T2)** ou **(T3)** indique le terminal à utiliser. `$FIP`, `$AGENT_IP` et `$BUILD_IP` n'existent que sur l'EC2 (T1).
 
 ## Parcours du lab
 
-| Section | Couche | Où |
-| --- | --- | --- |
-| 1. Recréer le cluster | Infrastructure | T1 |
-| 2. Préparer l'infrastructure du registre | Infrastructure | Horizon, T1, T2 |
-| 3. Un registre d'images privé | Infrastructure → Plateforme | T3 |
-| 4. Construire et publier la version 1 | Applicatif | T3 |
-| 5. Faire télécharger l'image par k3s | Plateforme | T1, T2 |
-| 6. Mise à jour sans coupure | Exploitation | T1, T2, T3 |
-| 7. Une version défectueuse | Exploitation | T1, T2, T3 |
-| 8. Synthèse | — | — |
-| 9. Nettoyage | Infrastructure | T2, T3, T1 |
+| Section                                  | Couche                      | Où              |
+| ---------------------------------------- | --------------------------- | --------------- |
+| 1. Recréer le cluster                    | Infrastructure              | T1, T2          |
+| 2. Préparer l'infrastructure du registre | Infrastructure              | Horizon, T1, T2 |
+| 3. Un registre d'images privé            | Infrastructure → Plateforme | T3              |
+| 4. Construire et publier l'image         | Applicatif                  | T3              |
+| 5. Faire télécharger l'image par k3s     | Plateforme                  | T1, T2          |
+| 6. Synthèse                              | —                           | —               |
+| 7. Fin du lab                            | Infrastructure              | T1, T2, T3      |
 
 ---
 
@@ -53,7 +82,7 @@
 > Exécutez les deux scripts du dossier [`common/`](../common/) du dépôt, **dans cet ordre** :
 >
 > 1. **`restore_after_reboot.sh`** — remet DevStack en état après un redémarrage de l'EC2 ;
-> 2. **`purge_all.sh`** — supprime toutes les ressources des labs précédents.
+> 2. **`purge_all.sh --yes`** — supprime toutes les ressources des labs précédents.
 
 **(T1) Choisir le profil OpenStack, vérifier l'image et la clé SSH**
 
@@ -74,7 +103,7 @@ ls ~/.ssh/lab07 ~/.ssh/lab07.pub
 > - **1.1** (T1) Télécharger le projet OpenTofu et créer l'infrastructure (`tofu apply`).
 > - **1.2** (T1) Lister les ressources créées (`tofu state list`).
 > - **1.3** (T1) Enregistrer les adresses du serveur et de l'agent dans `~/lab09.env`.
-
+> - **1.4** (T1) Attendre la fin de l'installation de k3s ; (T2) ouvrir le terminal du serveur et vérifier les nœuds.
 
 Même procédure qu'au Lab 08 : le dossier `lab07/tofu` décrit le cluster (1 serveur + 1 agent).
 
@@ -107,10 +136,6 @@ tofu state list
 | Nova             | 2 instances                   | `k3s-server` (ds2G), `k3s-agent-1` (ds1G) | les nœuds du cluster ; cloud-init y installe k3s                                                                             |
 | OpenTofu         | mot de passe aléatoire        | (aucun)                                   | jeton partagé qui permet à l'agent de rejoindre le serveur                                                                   |
 
-> L'image `ubuntu-24.04` et le réseau `public` ne sont **pas** créés par OpenTofu : il les lit seulement (`data` dans le code).
-
-> Trois de ces ressources seront réutilisées en section 2 pour la VM du registre : le réseau **`k3s-net`**, la clé **`k3s-key`** et le groupe **`k3s-sg`** (comme groupe distant autorisé).
-
 ### 1.3. (T1) Enregistrer les adresses du serveur et de l'agent
 
 ```bash
@@ -123,7 +148,39 @@ source ~/lab09.env && cat ~/lab09.env
 
 > Dans tout nouveau terminal sur l'EC2 : `export OS_CLOUD=demo` et `source ~/lab09.env`.
 
-L'installation de k3s par cloud-init prend une dizaine de minutes. **N'attendez pas** : passez à la section 2, et vous vérifierez le cluster à la fin de la section 2 (étape 2.5).
+### 1.4. Vérifier le cluster
+
+**(T1) À vous : attendre la fin de l'installation de k3s**
+
+cloud-init installe k3s au premier démarrage de chaque VM. Depuis l'EC2, sur le **serveur** puis sur l'**agent** :
+
+- attendez que cloud-init ait terminé ;
+- affichez le contenu du fichier `/var/tmp/k3s-ready`.
+
+| VM | Résultat attendu |
+| --- | --- |
+| serveur | `status: done`, puis `k3s server installed` |
+| agent | `status: done`, puis `k3s agent installed` |
+
+> Indices :
+> - `ssh <adresse> '<commande>'` exécute une commande sur une VM sans y ouvrir de session ;
+> - `cloud-init status` affiche l'état de cloud-init ; une option permet d'**attendre** la fin (`cloud-init status --help`) ;
+> - l'agent n'a pas d'IP flottante : il faut passer **en rebond** par le serveur (option `-J` de `ssh`).
+>
+> Si `ssh` répond `Connection refused`, attendez une minute et relancez.
+
+**(T2) Ouvrir le deuxième terminal sur le serveur**
+
+```bash
+source ~/lab09.env && ssh $FIP
+```
+
+**(T2) À vous : vérifier les nœuds**
+
+Avec `kubectl`, vérifiez que :
+
+- le cluster contient **deux nœuds**, tous les deux `Ready` ;
+- leurs adresses IP internes correspondent à celles des VM (comparez avec `openstack server list` dans T1).
 
 ---
 
@@ -133,8 +190,7 @@ L'installation de k3s par cloud-init prend une dizaine de minutes. **N'attendez 
 > - **2.1** (Horizon) Créer le groupe de sécurité `build-sg` et ses deux règles (22 et 5000, depuis `k3s-sg`).
 > - **2.2** (Horizon) Lancer la VM `build-vm` sur `k3s-net`.
 > - **2.3** (Horizon) Créer le volume `registry-vol` et l'attacher à `build-vm`.
-> - **2.4** (T1) Vérifier en CLI, puis enregistrer `BUILD_IP` dans `~/lab09.env`.
-> - **2.5** (T1) Attendre la fin de cloud-init ; (T2) ouvrir le terminal du serveur et vérifier les 2 nœuds `Ready`.
+> - **2.4** (T1) Vérifier en CLI, puis enregistrer `BUILD_IP` dans `~/lab09.env` ; (T2) afficher de nouveau les nœuds.
 
 Le registre d'images aura besoin de trois ressources OpenStack : une VM (`build-vm`) pour le faire tourner et construire les images, un volume Cinder pour stocker durablement les images, et un groupe de sécurité pour n'en autoriser l'accès qu'aux nœuds du cluster. La VM est placée sur le réseau du cluster, mais elle **ne fait pas partie** du cluster k3s.
 
@@ -202,30 +258,9 @@ echo "BUILD_IP=$(openstack port list --server build-vm -f value -c 'Fixed IP Add
 source ~/lab09.env && cat ~/lab09.env
 ```
 
-### 2.5. Vérifier le cluster
+**(T2)** Affichez de nouveau les nœuds du cluster.
 
-**(T1) Attendre la fin de l'installation de k3s sur le serveur et l'agent**
-
-```bash
-ssh $FIP 'cloud-init status --wait; cat /var/tmp/k3s-ready'
-ssh -J $FIP $AGENT_IP 'cloud-init status --wait; cat /var/tmp/k3s-ready'
-```
-
-> Chaque commande doit se terminer par `status: done` puis `k3s server installed` (serveur) ou `k3s agent installed` (agent).
-
-**(T2) Ouvrir le deuxième terminal sur le serveur**
-
-```bash
-source ~/lab09.env && ssh $FIP
-```
-
-**(T2) Vérifier le cluster**
-
-```bash
-kubectl get nodes -o wide       # 2 nœuds Ready : build-vm n'y figure pas
-```
-
-> **Q2.** `build-vm` est sur le même réseau que les nœuds. Pourquoi n'apparaît-elle pas dans `kubectl get nodes` ? Donnez deux raisons de garder le registre **en dehors** du cluster qui l'utilise.
+> **Q2.** `build-vm` est sur le même réseau que les nœuds. Pourquoi n'apparaît-elle pas parmi les nœuds du cluster ? Donnez deux raisons de garder le registre **en dehors** du cluster qui l'utilise.
 
 ---
 
@@ -233,7 +268,7 @@ kubectl get nodes -o wide       # 2 nœuds Ready : build-vm n'y figure pas
 
 > **Étapes :** toute la section se fait sur `build-vm` (T3).
 > - **3.1** (T3) Ouvrir le terminal sur `build-vm`, en rebond par le serveur.
-> - **3.2** (T3) Formater le volume Cinder et le monter sur `/srv/registry`.
+> - **3.2** (T3) Formater le volume Cinder et le monter sur `/srv/registry`, de façon permanente.
 > - **3.3** (T3) Installer Docker.
 > - **3.4** (T3) Lancer le registre et vérifier qu'il répond.
 
@@ -258,6 +293,13 @@ sudo mkfs.ext4 -q /dev/vdb
 sudo mkdir -p /srv/registry
 sudo mount /dev/vdb /srv/registry
 df -h /srv/registry
+```
+
+**(T3) Rendre le montage permanent**, pour qu'il soit refait à chaque démarrage de la VM, avant Docker
+
+```bash
+echo '/dev/vdb /srv/registry ext4 defaults,nofail,x-systemd.before=docker.service 0 2' | sudo tee -a /etc/fstab
+sudo findmnt --verify          # attendu : aucune erreur
 ```
 
 ### 3.3. (T3) Installer Docker
@@ -293,22 +335,52 @@ curl -s http://localhost:5000/v2/_catalog          # attendu : {"repositories":[
 ## 4. Construire et publier la version 1 (couche Applicative)
 
 > **Étapes :**
-> - **4.1** (T3) Récupérer le code de l'application.
+> - **4.1** (T3) Récupérer et lire le code de l'application.
 > - **4.2** (T3) Construire l'image v1.
 > - **4.3** (T3) La tester localement.
 > - **4.4** (T3) La publier dans le registre.
 > - **4.5** (T3) Vérifier le contenu du registre.
 
-### 4.1. (T3) Récupérer le code de l'application
+### 4.1. (T3) Récupérer et lire le code de l'application
+
+**(T3) Télécharger les deux fichiers**
 
 ```bash
 mkdir -p ~/app && cd ~/app
 BASE=https://raw.githubusercontent.com/maymounabensaid/cloud-native-infra-labs/main/lab09
 wget -q $BASE/app/app.py -O app.py
 wget -q $BASE/app/Dockerfile -O Dockerfile
-cat Dockerfile
-grep -n "VERSION =" app.py
 ```
+
+**(T3) Lire le code**
+
+```bash
+cat app.py
+```
+
+| Partie de `app.py` | Rôle |
+| --- | --- |
+| `VERSION = "1.0"` | le numéro de version affiché dans la réponse |
+| `do_GET` | traite chaque requête : `ok` pour `/healthz`, le JSON pour le reste |
+| `log_message` | écrit une ligne par requête sur la sortie standard, lisible avec `docker logs` ou `kubectl logs` |
+| `arret` | arrête proprement le service quand Kubernetes supprime le pod (signal `SIGTERM`) |
+
+**(T3) Lire la recette de l'image**
+
+```bash
+cat Dockerfile
+```
+
+| Instruction | Rôle |
+| --- | --- |
+| `FROM python:3.12-slim` | image de départ : Python sur un système Linux minimal |
+| `ARG BUILD` / `ENV BUILD` | identifiant de la construction (`manuel` par défaut) |
+| `WORKDIR` / `COPY app.py .` | place le code dans le dossier `/app` de l'image |
+| `USER 1000` | exécute l'application sans les droits `root` |
+| `EXPOSE 8080` | documente le port utilisé |
+| `CMD ["python", "app.py"]` | commande lancée au démarrage du conteneur |
+
+> **À vous.** Avant de construire l'image, repérez dans `app.py` la ligne à modifier pour publier une version 2. Faudrait-il aussi modifier le `Dockerfile` ?
 
 ### 4.2. (T3) Construire l'image v1
 
@@ -351,7 +423,6 @@ sudo du -sh /srv/registry
 > - **5.2** (T2) Vérifier les nœuds `Ready`, puis définir `REG`.
 > - **5.3** (T2) Télécharger le manifest, y inscrire le registre, et le déployer.
 > - **5.4** (T1) Tester l'application avec `curl`.
-> - **5.5** (T2) Lire les champs du manifest qui protègent les mises à jour.
 
 Par défaut, les nœuds k3s ne téléchargent les images qu'en HTTPS. Notre registre parle HTTP : il faut le déclarer **sur chaque nœud**, dans le fichier `/etc/rancher/k3s/registries.yaml`.
 
@@ -398,232 +469,31 @@ for i in 1 2 3 4; do curl -s http://$FIP:30090/; echo; done
 
 > **Q4.** D'où chaque nœud a-t-il téléchargé l'image ? Vérifiez sur l'agent : `ssh -J $FIP $AGENT_IP sudo k3s crictl images | grep lab09`. Pourquoi a-t-il fallu configurer **chaque** nœud, et pas seulement le serveur ?
 
-### 5.5. (T2) Lire les champs du manifest qui protègent les mises à jour
-
-```bash
-grep -A4 "strategy:" ~/lab09-app.yaml
-grep -E "minReadySeconds|progressDeadlineSeconds" ~/lab09-app.yaml
-grep -A4 "readinessProbe:" ~/lab09-app.yaml
-grep -A3 "preStop:" ~/lab09-app.yaml
-```
-
-| Champ | Rôle |
-| --- | --- |
-| `maxSurge: 1` / `maxUnavailable: 0` | remplacer les pods un par un, sans jamais descendre sous 3 pods disponibles |
-| `minReadySeconds: 5` | un nouveau pod doit rester prêt 5 s avant d'être compté comme disponible |
-| `progressDeadlineSeconds: 90` | au-delà de 90 s sans progrès, la mise à jour est déclarée en échec |
-| `readinessProbe` sur `/healthz` | un pod ne reçoit du trafic que s'il répond ; c'est la route `/healthz` de `app.py` |
-| `preStop` (`sleep 3`) | à l'arrêt, le pod attend 3 s : le Service a le temps de le retirer |
-
 ---
 
-## 6. Mise à jour sans coupure (couche Exploitation)
-
-> **Étapes :**
-> - **6.1** (T1) Lancer la boucle de requêtes, et la laisser tourner.
-> - **6.2** (T3) Produire, construire et pousser la v2.
-> - **6.3** (T2) Déployer la v2 et noter la raison du changement.
-> - **6.4** (T2) Suivre le remplacement des pods et comparer les ReplicaSets.
-> - **6.5** (T1) Observer la boucle pendant la mise à jour.
-
-### 6.1. (T1) Lancer une boucle de requêtes
-
-Laissez-la tourner pendant toute la section. Elle affiche la version qui répond, ou `ERREUR` :
-
-```bash
-while true; do
-  V=$(curl -s --max-time 1 http://$FIP:30090/ | grep -oE '"version": "[^"]+"' | cut -d'"' -f4)
-  echo -n "${V:-ERREUR} "
-  sleep 0.3
-done
-```
-
-### 6.2. (T3) Produire la version 2
-
-```bash
-cd ~/app
-sed -i 's/^VERSION = .*/VERSION = "2.0"/' app.py
-docker build -t localhost:5000/lab09-app:v2 .
-docker push localhost:5000/lab09-app:v2
-```
-
-### 6.3. (T2) Déployer la v2 et noter la raison du changement
-
-```bash
-kubectl set image deployment/lab09-app web=$REG/lab09-app:v2
-kubectl annotate deployment/lab09-app kubernetes.io/change-cause="v2 : nouvelle version" --overwrite
-```
-
-### 6.4. (T2) Suivre le remplacement des pods
-
-```bash
-kubectl rollout status deployment/lab09-app
-kubectl get replicasets -l app=lab09-app
-```
-
-### 6.5. (T1) Observer la boucle
-
-Observez la boucle pendant la mise à jour, puis laissez-la tourner.
-
-> **Q5.** La boucle a-t-elle affiché `ERREUR` ? Pendant combien de temps les versions `1.0` et `2.0` ont-elles répondu en même temps ? Quel est le rôle de `maxUnavailable: 0` et de la `readinessProbe` ? Comparez avec OpenStack : comment mettriez-vous à jour sans coupure une application installée dans une VM Nova ?
-
----
-
-## 7. Une version défectueuse : diagnostiquer et revenir en arrière (couche Exploitation)
-
-> **Étapes :**
-> - **7.1** (T3) Produire, construire et pousser une v3 qui plante.
-> - **7.2** (T2) Déployer la v3 et attendre le message d'échec (environ 90 s).
-> - **7.3** (T1) Observer la boucle : quelle version répond ?
-> - **7.4** (T2) Diagnostiquer : le symptôme (`get pods`), puis la cause (`logs --previous`).
-> - **7.5** (T2) Consulter l'historique et revenir à la v2 (`rollout undo`).
-> - **7.6** (T1) Arrêter la boucle.
-
-### 7.1. (T3) Produire une version 3 qui plante au démarrage
-
-```bash
-cd ~/app
-sed -i 's/^VERSION = .*/VERSION = "3.0"\nraise RuntimeError("bug introduit dans la v3")/' app.py
-docker build -t localhost:5000/lab09-app:v3 .
-docker push localhost:5000/lab09-app:v3
-curl -s http://localhost:5000/v2/lab09-app/tags/list      # attendu : v1, v2 et v3
-```
-
-### 7.2. (T2) Déployer la v3, puis suivre la mise à jour
-
-```bash
-echo "REG=$REG"
-kubectl set image deployment/lab09-app web=$REG/lab09-app:v3
-kubectl annotate deployment/lab09-app kubernetes.io/change-cause="v3 : nouvelle version" --overwrite
-kubectl rollout status deployment/lab09-app     # attendez le message d'erreur (environ 90 s)
-```
-
-> Le message `error: deployment "lab09-app" exceeded its progress deadline` est **attendu** : Kubernetes déclare la mise à jour en échec, car aucun nouveau pod n'est devenu disponible en 90 s.
-
-### 7.3. (T1) Observer la boucle
-
-Quelle version répond ? Y a-t-il des `ERREUR` ?
-
-### 7.4. (T2) Diagnostiquer : le symptôme, puis la cause
-
-**(T2) Le symptôme**
-
-```bash
-kubectl get pods -l app=lab09-app
-```
-
-> Le pod v3 passe par les statuts `Error` puis `CrashLoopBackOff` : Kubernetes le redémarre en espaçant de plus en plus les tentatives.
-
-**(T2) La cause** — commande de base, avec le nom du pod qui redémarre :
-
-```bash
-kubectl logs <nom-du-pod-v3> --previous      # journal de sa dernière exécution, avant le plantage
-```
-
-> `--previous` est nécessaire : le conteneur actuel vient de redémarrer et n'a encore rien écrit. L'erreur se trouve dans l'exécution **précédente**.
-
-### 7.5. (T2) Consulter l'historique, puis revenir à la version précédente
-
-**(T2) Afficher l'historique des versions** : une révision par version déployée. Notez leurs numéros.
-
-```bash
-kubectl rollout history deployment/lab09-app
-```
-
-**(T2) Revenir à la version précédente**
-
-```bash
-kubectl rollout undo deployment/lab09-app
-```
-
-**(T2) Suivre le retour arrière** — attendu : `successfully rolled out`
-
-```bash
-kubectl rollout status deployment/lab09-app
-```
-
-**(T2) Vérifier les pods** : le pod v3 a disparu, il reste 3 pods v2.
-
-```bash
-kubectl get pods -l app=lab09-app
-```
-
-**(T2) Afficher de nouveau l'historique** : la v2 réapparaît, avec un nouveau numéro de révision.
-
-```bash
-kubectl rollout history deployment/lab09-app
-```
-
-### 7.6. (T1) Arrêter la boucle
-
-Arrêtez la boucle avec `Ctrl+C`.
-
-> **Q6.** Pourquoi les utilisateurs n'ont-ils jamais vu la v3 ? Quelle commande vous a montré le **symptôme**, et laquelle la **cause** exacte de la panne ? Kubernetes est-il revenu en arrière tout seul après le message d'erreur ?
->
-> **Q7.** Dans `rollout history`, d'où vient le texte de la colonne `CHANGE-CAUSE` ? Imaginez qu'un collègue ait déployé la v3 un vendredi soir, sans annotation : le cluster peut-il dire **qui** l'a déployée et **pourquoi** ? Que manque-t-il ?
-
----
-
-## 8. Synthèse
+## 6. Synthèse
 
 Complétez ce tableau à partir de vos observations :
 
-| Capacité                                               | Qui s'en charge (OpenStack / Kubernetes / Docker ) | Comment l'avez-vous observée ? |
-| ------------------------------------------------------ | -------------------------------------------------- | ------------------------------ |
-| Stocker durablement les images                         |                                                    |                                |
-| Limiter l'accès au registre aux seuls nœuds du cluster |                                                    |                                |
-| Construire l'image d'une nouvelle version              |                                                    |                                |
-| Indiquer aux nœuds comment joindre le registre         |                                                    |                                |
-| Remplacer les pods sans coupure                        |                                                    |                                |
-| Empêcher une version défectueuse de recevoir du trafic |                                                    |                                |
-| Trouver la cause d'une panne                           |                                                    |                                |
-| Revenir à la version précédente                        |                                                    |                                |
-| Savoir qui a déployé quoi, et pourquoi                 |                                                    |                                |
+| Capacité | Qui s'en charge (OpenStack / OpenTofu / Docker / Kubernetes) | Comment l'avez-vous observée ? |
+| --- | --- | --- |
+| Créer les VM et le réseau du cluster | | |
+| Stocker durablement les images | | |
+| Limiter l'accès au registre aux seuls nœuds du cluster | | |
+| Construire l'image de l'application | | |
+| Télécharger l'image sur chaque nœud | | |
+| Répartir les requêtes entre les pods | | |
+
+> **Q5.** Résumez en quelques lignes le chemin de votre code, du fichier `app.py` jusqu'au pod qui répond à `curl`. À chaque étape, indiquez la machine et l'outil utilisés.
 
 ---
 
-## 9. Nettoyage (obligatoire)
+## 7. Fin du lab
 
-> **Étapes :**
-> - **9.1** (T2) Supprimer l'application, puis quitter le serveur ; (T3) quitter `build-vm`.
-> - **9.2** (T1) Supprimer d'abord ce qu'OpenTofu ne connaît pas : `build-vm`, `registry-vol`, `build-sg`.
-> - **9.3** (T1) Oublier les clés d'hôte, puis `tofu destroy`.
-> - **9.4** (T1) Vérifier qu'il ne reste rien, et supprimer `~/lab09.env`.
+**Ne supprimez rien** : le Lab 10 utilise directement ces ressources. Quittez T2 (`exit`) et T3 (`exit` **deux fois**, car `newgrp` a ouvert un second shell), puis arrêtez les VM.
 
-### 9.1. Supprimer l'application et quitter les VM
-
-**(T2) Supprimer l'application, puis quitter le serveur**
+**(T1)**
 
 ```bash
-kubectl delete -f ~/lab09-app.yaml
-exit
-```
-
-**(T3) Quitter build-vm** : `exit`.
-
-### 9.2. (T1) Supprimer d'abord ce qu'OpenTofu ne connaît pas
-
-`build-vm`, son volume et son groupe de sécurité :
-
-```bash
-export OS_CLOUD=demo && source ~/lab09.env
-openstack server delete build-vm --wait
-openstack volume delete registry-vol
-openstack security group delete build-sg
-```
-
-### 9.3. (T1) Détruire l'infrastructure du cluster
-
-```bash
-ssh-keygen -R $FIP; ssh-keygen -R $AGENT_IP; ssh-keygen -R $BUILD_IP
-cd ~/lab09-tofu && tofu destroy
-```
-
-### 9.4. (T1) Vérifier qu'il ne reste rien, et supprimer le fichier d'adresses
-
-```bash
-openstack server list
-openstack volume list
-openstack network list
-rm -f ~/lab09.env
+openstack server stop build-vm k3s-agent-1 k3s-server
 ```
