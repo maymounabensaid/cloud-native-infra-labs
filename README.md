@@ -22,7 +22,7 @@ Ce dépôt contient les énoncés de TP et les scripts associés du cours **Infr
 | Lab 11 | OpenStack multi-nœuds et équilibrage de charge                      | DevStack, Octavia, k3s              | *à venir*       |
 
 ---
-## Organisation du dépôt
+
 ## Organisation du dépôt
 
 ```text
